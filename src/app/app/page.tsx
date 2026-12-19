@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { configured, supabase } from "@/lib/supabase";
+import { configured, currentPlan, supabase } from "@/lib/supabase";
 import Workspace from "@/components/workspace";
 import Suspended from "@/components/suspended";
 import Paywall from "@/components/paywall";
 import { missingFunction, supportNumber } from "@/lib/admin";
 import type { Store } from "@/lib/domain";
 import { NO_SUBSCRIPTION, type Access } from "@/lib/subscription";
+import { planOptions } from "@/lib/plans";
 export const dynamic = "force-dynamic";
 export default async function Page() {
   if (!configured()) redirect("/login");
@@ -38,7 +39,14 @@ export default async function Page() {
   }
   const support = supportNumber(process.env.SUPPORT_WHATSAPP);
   if (access?.active === false && (access.status === "trial_expired" || access.status === "expired"))
-    return <Paywall access={access} email={auth.user.email ?? ""} support={support} />;
+    return (
+      <Paywall
+        access={access}
+        email={auth.user.email ?? ""}
+        support={support}
+        options={planOptions(await currentPlan(), access)}
+      />
+    );
   if (access?.active === false)
     return (
       <Suspended

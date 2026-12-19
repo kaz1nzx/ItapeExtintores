@@ -103,3 +103,13 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 ### Limites
 
 - Não executado no Supabase real: falta aplicar o `upgrade.sql` atual.
+
+## Planos mensal, semestral e anual (19/12/2026)
+
+- `npm test` (106 testes, 6 novos: preços e economia de cada plano, preço zero, valor combinado com a conta, mensagens do WhatsApp, receita mensal dividida pelo período e comandos com o plano), `npm run check` e `npm run build`: aprovados.
+- SQL em PGlite: banco novo e banco publicado com contas, com o `upgrade.sql` aplicado duas vezes em cada um. `verify.sql` passou a cobrir o vencimento de 6 e 12 meses, a troca de plano, os preços e a recusa de período ou valor inválido.
+- Edge, com o SQL do projeto em PGlite: página como visitante, em teste, com teste encerrado, assinante e vencida; preços; pagamento anual com a mesma data na tela e no banco; volta para o mensal; 1440 e 390 px, sem transbordamento.
+
+### Limites
+
+- Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Sem ele, a página mostra os preços padrão e o painel registra só pagamentos de um mês.

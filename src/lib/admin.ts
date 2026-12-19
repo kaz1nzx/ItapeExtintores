@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addMonths, daysBetween } from "@/lib/domain";
 import { localMoment, type AccessStatus } from "@/lib/subscription";
+import { planMonths, planName, planPrice } from "@/lib/plans";
 
 // Conta de Authentication como o painel do administrador a recebe de
 // itape_admin_overview (database/upgrade.sql). Uso em contagens, nunca valores
@@ -22,9 +23,14 @@ export type AdminAccount = {
   trialReused?: boolean;
   autoBlock?: boolean;
   nextPaidUntil?: string;
+  // Meses que cada pagamento cobre e a data de onde o próximo conta. Faltam em
+  // um banco sem os planos, que só sabe avançar um mês.
+  periodMonths?: number;
+  paidFrom?: string;
   contact?: string;
   phone?: string;
   cnpj?: string;
+  // Valor de cada pagamento, pelo período do plano.
   monthlyFee: number;
   paidUntil: string | null;
   lastPaymentOn: string | null;
@@ -45,7 +51,14 @@ export type AdminEvent = {
   admin: string;
   account: string;
 };
-export type AdminPlan = { monthlyFee: number; trialDays: number; graceDays: number };
+export type AdminPlan = {
+  monthlyFee: number;
+  trialDays: number;
+  graceDays: number;
+  // Faltam em um banco sem os planos semestral e anual.
+  semiannualFee?: number;
+  annualFee?: number;
+};
 export type AdminOverview = {
   today: string;
   plan?: AdminPlan;
@@ -79,6 +92,8 @@ export function billing(account: AdminAccount, today: string): Billing {
   return days < 0 ? "overdue" : days <= BILLING_ALERT_DAYS ? "due" : "current";
 }
 
+// O plano semestral ou anual entra na receita pelo que vale por mês.
+const perMonth = (a: AdminAccount) => Math.round(a.monthlyFee / planMonths(a.periodMonths));
 export function summarizeAccounts(accounts: AdminAccount[], today: string) {
   const states = accounts.map((a) => ({ a, b: billing(a, today) }));
   const active = states.filter(({ b }) => ["overdue", "due", "current", "untracked"].includes(b));
@@ -95,7 +110,7 @@ export function summarizeAccounts(accounts: AdminAccount[], today: string) {
     // Em dia: ativas sem cobrança vencida (inclui as sem vencimento definido).
     current: active.filter(({ b }) => b !== "overdue").length,
     untracked: states.filter(({ b }) => b === "untracked").length,
-    mrr: active.reduce((sum, { a }) => sum + a.monthlyFee, 0),
+    mrr: active.reduce((sum, { a }) => sum + perMonth(a), 0),
     paying: active.filter(({ a }) => a.monthlyFee > 0).length,
     overdueAmount: overdue.reduce((sum, { a }) => sum + a.monthlyFee, 0),
     idle: active.filter(({ a }) => a.operations30 === 0).length,
@@ -116,6 +131,9 @@ export function describeEvent(event: AdminEvent) {
     (Number(cents) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const date = (value: unknown) =>
     typeof value === "string" ? value.split("-").reverse().join("/") : "sem vencimento";
+  const plan = d.months
+    ? `, ${planName(Number(d.months)).toLowerCase()} de ${money(d.amount)}`
+    : "";
   if (event.action === "status")
     return d.to === "suspended"
       ? `suspendeu o acesso de ${event.account}`
@@ -127,21 +145,27 @@ export function describeEvent(event: AdminEvent) {
       ? "criou outra conta com um CNPJ que já usou o teste grátis"
       : `criou a conta e começou o teste grátis, até ${localMoment(String(d.trialEndsAt))}`;
   if (event.action === "pricing")
-    return `alterou o plano: ${money(d.monthlyFee)} por mês, ${d.trialDays} dias de teste e ${d.graceDays} de tolerância`;
+    return `alterou os preços: ${money(d.monthlyFee)} por mês${d.annualFee === undefined ? "" : `, ${money(d.semiannualFee)} no semestral, ${money(d.annualFee)} no anual`}, ${d.trialDays} dias de teste e ${d.graceDays} de tolerância`;
   if (event.action === "payment")
-    return `registrou o pagamento de ${event.account} (${date(d.from)} → ${date(d.to)})${d.reactivated ? " e liberou o acesso" : ""}`;
-  return `editou a assinatura de ${event.account}: ${money(d.monthlyFee)}, vencimento ${date(d.paidUntil)}`;
+    return `registrou o pagamento de ${event.account}${plan} (${date(d.from)} → ${date(d.to)})${d.reactivated ? " e liberou o acesso" : ""}`;
+  return `editou a assinatura de ${event.account}: ${d.months ? planPrice(Number(d.monthlyFee), Number(d.months)) : money(d.monthlyFee)}, vencimento ${date(d.paidUntil)}`;
 }
 
 // Quem fez a ação. No cadastro pelo site, foi a própria empresa.
 export const eventAuthor = (event: AdminEvent) =>
   event.action === "signup" ? event.account : event.admin || "Administrador removido";
 
-// Usado só quando o banco ainda não devolve nextPaidUntil: o pagamento avança um mês a partir do vencimento
-// atual (ou de hoje, se ainda não houver), com o corte de fim de mês do
-// Postgres.
-export const nextPaidUntil = (paidUntil: string | null, today: string) =>
-  addMonths(paidUntil ?? today, 1);
+// Vencimento depois do pagamento de um plano, com o corte de fim de mês do
+// Postgres. Em um banco sem os planos, um mês a partir do vencimento atual (ou
+// de hoje, se ainda não houver).
+export const nextPaidUntil = (
+  account: Pick<AdminAccount, "paidUntil" | "paidFrom" | "nextPaidUntil">,
+  months: number,
+  today: string,
+) =>
+  account.paidFrom
+    ? addMonths(account.paidFrom, months)
+    : (account.nextPaidUntil ?? addMonths(account.paidUntil ?? today, 1));
 
 const day = z
   .string()
@@ -156,6 +180,8 @@ const day = z
     );
   }, "Informe uma data válida.");
 const accountId = z.uuid();
+const cents = z.number().int().min(0).max(100_000_000);
+const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const adminCommandSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("status"),
@@ -165,7 +191,8 @@ export const adminCommandSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("plan"),
     accountId,
-    monthlyFee: z.number().int().min(0).max(100_000_000),
+    monthlyFee: cents,
+    months: months.optional(),
     paidUntil: day.nullable(),
     notes: z.string().trim().max(1000),
     // Bloquear sozinha quando o atraso passar da tolerância.
@@ -176,7 +203,9 @@ export const adminCommandSchema = z.discriminatedUnion("kind", [
   // Condições do plano para os próximos cadastros pelo site.
   z.object({
     kind: z.literal("pricing"),
-    monthlyFee: z.number().int().min(0).max(100_000_000),
+    monthlyFee: cents,
+    semiannualFee: cents.optional(),
+    annualFee: cents.optional(),
     trialDays: z.number().int().min(0).max(60),
     graceDays: z.number().int().min(0).max(30),
   }),
@@ -187,6 +216,9 @@ export const adminCommandSchema = z.discriminatedUnion("kind", [
     accountId,
     paidUntil: day.nullable(),
     reactivate: z.boolean(),
+    // Plano pago e valor recebido; sem eles, valem os da conta.
+    months: months.optional(),
+    amount: cents.optional(),
   }),
 ]);
 export type AdminCommand = z.infer<typeof adminCommandSchema>;

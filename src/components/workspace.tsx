@@ -87,6 +87,7 @@ import BillingNotice from "./billing-notice";
 import TrialNotice from "./trial-notice";
 import SubscriptionPanel from "./subscription-panel";
 import Tutorial from "./tutorial";
+import { planName } from "@/lib/plans";
 import { NO_SUBSCRIPTION, dueLabel, trialOver, type Subscription } from "@/lib/subscription";
 import AmountDialog from "./amount-dialog";
 import { ShopProvider, type Dialog, type Saved } from "./shop";
@@ -958,8 +959,11 @@ export default function Workspace({
             </span>
             {planDue ? (
               <>
-                <strong>{trialEndsAt ? "Teste grátis" : "Plano mensal"}</strong>
+                <strong>{trialEndsAt ? "Teste grátis" : planName(subscription.periodMonths)}</strong>
                 <p className="plan-note">{planDue}</p>
+                <Link className="plan-link" href="/assinatura">
+                  Ver planos
+                </Link>
               </>
             ) : (
               <>
@@ -1077,9 +1081,7 @@ export default function Workspace({
           {trialEndsAt && page !== "settings" && (
             <TrialNotice
               trialEndsAt={trialEndsAt}
-              monthlyFee={subscription.monthlyFee}
               now={calendarToday}
-              onSubscribe={() => go("settings")}
             />
           )}
           {!demo && !trialEndsAt && (
@@ -1087,6 +1089,7 @@ export default function Workspace({
               paidUntil={subscription.paidUntil}
               blocksOn={subscription.blocksOn ?? null}
               monthlyFee={subscription.monthlyFee}
+              periodMonths={subscription.periodMonths}
               now={calendarToday}
               support={support}
               email={user.name}
@@ -1965,7 +1968,6 @@ export default function Workspace({
                   subscription={subscription}
                   support={support}
                   email={user.name}
-                  company={store.company?.name}
                   now={calendarToday}
                 />
               )}

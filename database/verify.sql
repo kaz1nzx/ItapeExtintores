@@ -305,7 +305,7 @@ begin
   perform set_config('request.jwt.claims', as_trial, true);
   if public.itape_access()->>'status' <> 'pending' then raise exception 'Test failed: trial starts only on first access'; end if;
   a := public.itape_start_trial();
-  if not a @> '{"active": true, "status": "trial", "trialReused": false, "monthlyFee": 9900}'::jsonb then raise exception 'Test failed: trial start %', a; end if;
+  if not a @> '{"active": true, "status": "trial", "trialReused": false, "monthlyFee": 9900, "periodMonths": 1}'::jsonb then raise exception 'Test failed: trial start %', a; end if;
   first_end := (a->>'trialEndsAt')::timestamptz;
   if first_end <> now() + interval '3 days' then raise exception 'Test failed: trial length'; end if;
   if public.itape_state()->'company'->>'name' <> 'Extintores Teste' then raise exception 'Test failed: signup company saved'; end if;
@@ -363,6 +363,29 @@ begin
   o := public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',null,'reactivate',true));
   select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
   if account->>'state' <> 'active' or (account->>'paidUntil')::date <> (local_today + 2 + interval '1 month')::date then raise exception 'Test failed: subscription after trial %', account; end if;
+  -- Semiannual and annual plans: the payment moves the due date by the whole
+  -- period, the account keeps the plan and the price, and the others stay.
+  o := public.itape_admin_command('{"kind":"pricing","monthlyFee":12900,"semiannualFee":60000,"annualFee":99000,"trialDays":7,"graceDays":2}');
+  if not o->'plan' @> '{"monthlyFee": 12900, "semiannualFee": 60000, "annualFee": 99000}'::jsonb then raise exception 'Test failed: plan prices'; end if;
+  o := public.itape_admin_command('{"kind":"pricing","monthlyFee":12900,"trialDays":7,"graceDays":2}');
+  if not o->'plan' @> '{"semiannualFee": 60000, "annualFee": 99000}'::jsonb then raise exception 'Test failed: prices kept when not sent'; end if;
+  o := public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',account->>'paidUntil','reactivate',false,'months',12,'amount',99000));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if (account->>'paidUntil')::date <> ((local_today + 2 + interval '1 month')::date + interval '12 months')::date or not account @> '{"periodMonths": 12, "monthlyFee": 99000}'::jsonb then raise exception 'Test failed: annual payment %', account; end if;
+  if (account->>'paidFrom') <> (account->>'paidUntil') or (account->>'nextPaidUntil')::date <> ((account->>'paidUntil')::date + interval '12 months')::date then raise exception 'Test failed: next annual payment %', account; end if;
+  if not exists(select 1 from jsonb_array_elements(o->'events') e where e->>'action' = 'payment' and e->'details' @> '{"months": 12, "amount": 99000}'::jsonb) then raise exception 'Test failed: payment event'; end if;
+  o := public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',account->>'paidUntil','reactivate',false,'months',6,'amount',60000));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if (account->>'paidUntil')::date <> (((local_today + 2 + interval '1 month')::date + interval '12 months')::date + interval '6 months')::date or (account->>'periodMonths')::int <> 6 then raise exception 'Test failed: semiannual payment %', account; end if;
+  blocked := false;
+  begin perform public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',account->>'paidUntil','reactivate',false,'months',3,'amount',1)); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: unknown period accepted'; end if;
+  blocked := false;
+  begin perform public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',account->>'paidUntil','reactivate',false,'months',6,'amount',-1)); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: negative payment accepted'; end if;
+  o := public.itape_admin_command(jsonb_build_object('kind','plan','accountId',trial,'monthlyFee',12900,'months',1,'paidUntil',local_today + 20,'notes',''));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if not account @> '{"periodMonths": 1, "monthlyFee": 12900}'::jsonb or (account->>'paidUntil')::date <> local_today + 20 then raise exception 'Test failed: back to the monthly plan %', account; end if;
   perform set_config('request.jwt.claims', as_trial, true);
   if jsonb_array_length(public.itape_snapshot()->'products') <> 1 then raise exception 'Test failed: trial data back after subscribing'; end if;
   execute 'reset role';
@@ -391,7 +414,7 @@ begin
   if public.itape_start_trial()->>'status' <> 'pending' then raise exception 'Test failed: trial without signup data'; end if;
   execute 'reset role';
   execute 'set local role anon';
-  if (select trial_days from public.itape_plan) <> 7 then raise exception 'Test failed: public plan'; end if;
+  if (select (trial_days, monthly_fee, semiannual_fee, annual_fee) from public.itape_plan) <> (7, 12900::bigint, 60000::bigint, 99000::bigint) then raise exception 'Test failed: public plan'; end if;
   blocked := false;
   begin perform public.itape_start_trial(); exception when insufficient_privilege then blocked := true; end;
   if not blocked then raise exception 'Test failed: anonymous trial'; end if;

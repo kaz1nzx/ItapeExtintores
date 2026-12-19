@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_PRICES, type PlanPrices } from "@/lib/plans";
 import { companySchema } from "@/lib/domain";
 import { formatCnpj, validCnpj } from "@/lib/document";
 
@@ -41,8 +42,8 @@ export const signupProblem = (error: z.ZodError) =>
 
 // Condições do plano (tabela itape_plan). Os padrões valem enquanto o banco não
 // tiver a atualização.
-export type Plan = { monthlyFee: number; trialDays: number };
-export const DEFAULT_PLAN: Plan = { monthlyFee: 0, trialDays: 3 };
+export type Plan = PlanPrices & { trialDays: number };
+export const DEFAULT_PLAN: Plan = { ...DEFAULT_PRICES, trialDays: 3 };
 export const daysText = (days: number) => (days === 1 ? "1 dia" : `${days} dias`);
 
 // Destino depois do link do e-mail. Só caminhos conhecidos: um endereço externo

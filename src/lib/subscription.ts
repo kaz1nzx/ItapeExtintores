@@ -1,4 +1,5 @@
-import { daysBetween } from "@/lib/domain";
+import { daysBetween, money } from "@/lib/domain";
+import { planName, planPrice, type PlanOption } from "@/lib/plans";
 
 // Situação da própria conta, como itape_access devolve (database/upgrade.sql).
 export type AccessStatus =
@@ -13,8 +14,10 @@ export type Access = {
   admin: boolean;
   status: AccessStatus;
   paidUntil: string | null;
+  // Valor de cada pagamento, que cobre periodMonths meses (1, 6 ou 12).
   monthlyFee: number;
-  // Ausentes em um banco sem a atualização do cadastro pelo site.
+  // Ausentes em um banco sem a atualização do cadastro pelo site ou dos planos.
+  periodMonths?: number;
   trialEndsAt?: string | null;
   trialReused?: boolean;
   blocksOn?: string | null;
@@ -24,7 +27,7 @@ export type Access = {
 };
 export type Subscription = Pick<
   Access,
-  "status" | "paidUntil" | "monthlyFee" | "trialEndsAt" | "blocksOn"
+  "status" | "paidUntil" | "monthlyFee" | "periodMonths" | "trialEndsAt" | "blocksOn"
 >;
 export const NO_SUBSCRIPTION: Subscription = {
   status: "active",
@@ -66,6 +69,14 @@ export function dueLabel(s: Subscription, today: string) {
     ? `${day < today ? "Venceu" : "Vence"} em ${day.split("-").reverse().join("/")}`
     : null;
 }
-// Mensagem pronta para quem vai assinar, com o que identifica a conta.
-export const subscribeMessage = (email: string, company?: string | null) =>
-  `Olá! Quero assinar o ExtinPro${company ? ` para ${company}` : ""} (conta ${email}).`;
+// Mensagens prontas para o WhatsApp, com o que identifica a conta e o plano.
+const who = (email: string, company?: string | null) =>
+  `${company ? `${company}, ` : ""}conta ${email}`;
+export const subscribeMessage = (option: PlanOption, email: string, company?: string | null) =>
+  `Olá! Quero assinar o ExtinPro no plano ${option.name.toLowerCase()}, ${planPrice(option.total, option.months)} (${who(email, company)}).`;
+export const paymentMessage = (
+  s: Pick<Access, "monthlyFee" | "periodMonths">,
+  email: string,
+  company?: string | null,
+) =>
+  `Olá! Quero pagar o ExtinPro: ${planName(s.periodMonths).toLowerCase()}${s.monthlyFee > 0 ? `, ${money(s.monthlyFee)}` : ""} (${who(email, company)}).`;

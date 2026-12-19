@@ -90,8 +90,8 @@ export default function LoginForm({
         <ArrowRight size={16} />
       </Link>
       <p className="login-note">
-        Só quer conhecer? <Link href="/demo">Explore a demonstração</Link>, com
-        dados fictícios.
+        Veja os <Link href="/assinatura">planos e preços</Link> ou{" "}
+        <Link href="/demo">explore a demonstração</Link>, com dados fictícios.
       </p>
     </AuthShell>
   );

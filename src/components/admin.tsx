@@ -49,6 +49,16 @@ import {
 } from "@/lib/admin";
 import { localDay, localMoment } from "@/lib/subscription";
 import { daysText } from "@/lib/signup";
+import {
+  DEFAULT_PRICES,
+  PERIODS,
+  planMonths,
+  planName,
+  planPrice,
+  planTotal,
+  type Months,
+  type PlanPrices,
+} from "@/lib/plans";
 import { Empty, Metric, Modal, PanelHeading, problem } from "./primitives";
 import { CountUp } from "./motion";
 import { ActivityChart, StatusBreakdown, UsageBars } from "./admin-charts";
@@ -178,6 +188,7 @@ export default function AdminPanel({
   }, [notice]);
 
   const { today, accounts, activity, plan } = data;
+  const prices = { ...DEFAULT_PRICES, ...plan };
   // Banco sem o registro de ações (upgrade antigo) não manda a lista.
   const events = data.events ?? [];
   const summary = useMemo(
@@ -455,7 +466,7 @@ export default function AdminPanel({
                   disabled={saving || refreshing}
                 >
                   <Tags size={16} />
-                  Preço e teste
+                  Preços e teste
                 </button>
               )}
               <button
@@ -475,10 +486,10 @@ export default function AdminPanel({
                 <div className="billing-notice" role="status">
                   <Tags size={20} aria-hidden="true" />
                   <div>
-                    <strong>Defina o preço da assinatura</strong>
+                    <strong>O plano mensal está sem preço</strong>
                     <p>
-                      O cadastro no site e a tela de assinatura mostram
-                      “Consulte o valor” enquanto não houver um preço.
+                      Ele não aparece na página de planos enquanto o preço for
+                      zero.
                     </p>
                   </div>
                   <button onClick={() => setPricing(true)}>
@@ -554,7 +565,7 @@ export default function AdminPanel({
                   value={<CountUp value={summary.overdue} format={integer} />}
                   detail={
                     summary.overdue
-                      ? `${money(summary.overdueAmount)} por mês em aberto`
+                      ? `${money(summary.overdueAmount)} em aberto`
                       : "Nenhuma cobrança vencida"
                   }
                   icon={TriangleAlert}
@@ -813,9 +824,9 @@ export default function AdminPanel({
                               </td>
                               <td>
                                 {a.monthlyFee ? (
-                                  <strong>{money(a.monthlyFee)}</strong>
+                                  <strong>{planPrice(a.monthlyFee, a.periodMonths)}</strong>
                                 ) : (
-                                  <span className="muted">Sem mensalidade</span>
+                                  <span className="muted">Sem cobrança</span>
                                 )}
                                 <small className={`due-note ${b}`}>
                                   {billingText(a, today)}
@@ -935,6 +946,7 @@ export default function AdminPanel({
           key={`${dialog.kind}-${current.id}`}
           kind={dialog.kind}
           account={current}
+          prices={prices}
           today={today}
           saving={saving}
           close={() => setDialog(null)}
@@ -964,6 +976,7 @@ export default function AdminPanel({
 function AccountDialog({
   kind,
   account,
+  prices,
   today,
   saving,
   close,
@@ -971,6 +984,7 @@ function AccountDialog({
 }: {
   kind: DialogKind;
   account: AdminAccount;
+  prices: PlanPrices;
   today: string;
   saving: boolean;
   close: () => void;
@@ -982,7 +996,23 @@ function AccountDialog({
   const pending = account.status === "pending";
   const trial = account.status === "trial";
   const blocked = account.state === "expired";
-  const next = account.nextPaidUntil ?? nextPaidUntil(account.paidUntil, today);
+  // Sem os planos no banco, o pagamento só avança um mês e o valor é o da conta.
+  const plans = account.periodMonths !== undefined;
+  const current = planMonths(account.periodMonths);
+  const [months, setMonths] = useState<Months>(current);
+  // No plano que a conta já tem vale o valor combinado com ela; nos outros, o
+  // preço de tabela.
+  const price = (m: Months) =>
+    m === current && account.monthlyFee > 0 ? account.monthlyFee : planTotal(prices, m);
+  // Sem cobrança registrada, a edição da assinatura mantém o zero.
+  const [fee, setFee] = useState(() =>
+    ((kind === "payment" && plans ? price(current) : account.monthlyFee) / 100).toFixed(2),
+  );
+  function choose(m: Months) {
+    setMonths(m);
+    setFee((price(m) / 100).toFixed(2));
+  }
+  const next = nextPaidUntil(account, months, today);
   const trialDay = trial && account.trialEndsAt ? localDay(account.trialEndsAt) : null;
   const who = name(account);
   const statusAction = suspend
@@ -1002,6 +1032,11 @@ function AccountDialog({
     setError("");
     let command: AdminCommand;
     let message: string;
+    const amount = Math.round(Number(fee) * 100);
+    if (kind !== "status" && (!Number.isFinite(amount) || amount < 0 || amount > 100_000_000)) {
+      setError("Informe um valor entre R$ 0,00 e R$ 1.000.000,00.");
+      return;
+    }
     if (kind === "status") {
       command = {
         kind: "status",
@@ -1020,19 +1055,16 @@ function AccountDialog({
         accountId: account.id,
         paidUntil: account.paidUntil,
         reactivate: back,
+        ...(plans ? { months, amount } : {}),
       };
       message = `Pagamento registrado. Próximo vencimento: ${displayDate(next)}.${back || blocked ? " Acesso liberado." : ""}`;
     } else {
       const f = new FormData(e.currentTarget);
-      const fee = Math.round(Number(String(f.get("fee") ?? "")) * 100);
-      if (!Number.isFinite(fee) || fee < 0 || fee > 100_000_000) {
-        setError("Informe uma mensalidade entre R$ 0,00 e R$ 1.000.000,00.");
-        return;
-      }
       command = {
         kind: "plan",
         accountId: account.id,
-        monthlyFee: fee,
+        monthlyFee: amount,
+        ...(plans ? { months } : {}),
         paidUntil: String(f.get("paidUntil") ?? "") || null,
         notes: String(f.get("notes") ?? "").trim(),
         // Banco sem a atualização não tem o bloqueio automático nem o teste.
@@ -1088,10 +1120,38 @@ function AccountDialog({
             ))}
           {kind === "payment" && (
             <>
-              <div className="form-total">
-                <span>Mensalidade</span>
-                <strong>{money(account.monthlyFee)}</strong>
-              </div>
+              {plans ? (
+                <>
+                  <fieldset className="plan-choice">
+                    <legend>Plano que o cliente pagou</legend>
+                    {PERIODS.map((m) => (
+                      <label key={m}>
+                        <input type="radio" name="months" value={m} checked={months === m} onChange={() => choose(m)} />
+                        <strong>{planName(m).slice(6).replace(/^./, (c) => c.toUpperCase())}</strong>
+                        <small>{money(price(m))}</small>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label>
+                    Valor recebido (R$)
+                    <input
+                      name="amount"
+                      type="number"
+                      value={fee}
+                      onChange={(e) => setFee(e.target.value)}
+                      min="0"
+                      max="1000000"
+                      step="0.01"
+                      required
+                    />
+                  </label>
+                </>
+              ) : (
+                <div className="form-total">
+                  <span>Mensalidade</span>
+                  <strong>{money(account.monthlyFee)}</strong>
+                </div>
+              )}
               <div className="payment-dates">
                 <div>
                   <span>Vencimento atual</span>
@@ -1136,7 +1196,7 @@ function AccountDialog({
               <p className="hint">
                 <Info size={16} />
                 <span>
-                  O vencimento avança um mês
+                  O vencimento avança {months === 1 ? "um mês" : `${months} meses`}
                   {blocked
                     ? " a partir de hoje, porque a conta estava bloqueada por atraso"
                     : account.paidUntil
@@ -1144,20 +1204,36 @@ function AccountDialog({
                       : trial && account.state === "trial"
                         ? " a partir do fim do teste"
                         : " a partir de hoje"}
-                  . Para outro período ou valor, edite a assinatura.
+                  .{" "}
+                  {plans
+                    ? "O plano e o valor ficam valendo para as próximas cobranças desta conta."
+                    : "Para outro período ou valor, edite a assinatura."}
                 </span>
               </p>
             </>
           )}
           {kind === "plan" && (
             <>
-              <div className="form-grid">
+              <div className={`form-grid ${plans ? "three" : ""}`}>
+                {plans && (
+                  <label>
+                    Plano
+                    <select value={months} onChange={(e) => choose(Number(e.target.value) as Months)}>
+                      {PERIODS.map((m) => (
+                        <option key={m} value={m}>
+                          {planName(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label>
-                  Mensalidade (R$)
+                  Valor (R$)
                   <input
                     name="fee"
                     type="number"
-                    defaultValue={(account.monthlyFee / 100).toFixed(2)}
+                    value={fee}
+                    onChange={(e) => setFee(e.target.value)}
                     min="0"
                     max="1000000"
                     step="0.01"
@@ -1165,7 +1241,7 @@ function AccountDialog({
                   />
                 </label>
                 <label>
-                  Pago até (vencimento)
+                  Vencimento
                   <input
                     name="paidUntil"
                     type="date"
@@ -1205,7 +1281,7 @@ function AccountDialog({
                   rows={3}
                   maxLength={1000}
                   defaultValue={account.notes}
-                  placeholder="Plano, forma de pagamento, contato do responsável…"
+                  placeholder="Forma de pagamento, contato do responsável…"
                 />
               </label>
               <p className="dialog-meta">
@@ -1245,7 +1321,7 @@ function AccountDialog({
   );
 }
 
-// Condições do plano: preço, dias de teste e tolerância no atraso.
+// Condições dos planos: preços, dias de teste e tolerância no atraso.
 function PricingDialog({
   plan,
   saving,
@@ -1258,26 +1334,31 @@ function PricingDialog({
   run: (command: AdminCommand, message: string) => Promise<void>;
 }) {
   const [error, setError] = useState("");
+  // Banco sem os planos semestral e anual guarda só a mensalidade.
+  const plans = plan.annualFee !== undefined;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (saving) return;
     setError("");
     const f = new FormData(e.currentTarget);
     const number = (field: string) => Number(String(f.get(field) ?? ""));
-    const fee = Math.round(number("fee") * 100);
-    if (!Number.isFinite(fee) || fee < 0 || fee > 100_000_000) {
-      setError("Informe uma mensalidade entre R$ 0,00 e R$ 1.000.000,00.");
+    const fees = (plans ? ["fee", "semiannual", "annual"] : ["fee"]).map((field) =>
+      Math.round(number(field) * 100),
+    );
+    if (fees.some((fee) => !Number.isFinite(fee) || fee < 0 || fee > 100_000_000)) {
+      setError("Informe preços entre R$ 0,00 e R$ 1.000.000,00.");
       return;
     }
     try {
       await run(
         {
           kind: "pricing",
-          monthlyFee: fee,
+          monthlyFee: fees[0],
+          ...(plans ? { semiannualFee: fees[1], annualFee: fees[2] } : {}),
           trialDays: number("trialDays"),
           graceDays: number("graceDays"),
         },
-        "Preço e teste atualizados.",
+        "Preços e teste atualizados.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível salvar.");
@@ -1285,17 +1366,31 @@ function PricingDialog({
   }
   return (
     <Modal
-      title="Preço e teste grátis"
+      title="Preços e teste grátis"
       subtitle="O que vale para quem se cadastra pelo site"
       close={close}
       busy={saving}
     >
       <form className="admin-dialog" onSubmit={submit}>
         <fieldset disabled={saving}>
-          <label>
-            Mensalidade (R$)
-            <input name="fee" type="number" defaultValue={(plan.monthlyFee / 100).toFixed(2)} min="0" max="1000000" step="0.01" required autoFocus />
-          </label>
+          <div className="form-grid three">
+            <label>
+              Mensal (R$)
+              <input name="fee" type="number" defaultValue={(plan.monthlyFee / 100).toFixed(2)} min="0" max="1000000" step="0.01" required autoFocus />
+            </label>
+            {plans && (
+              <>
+                <label>
+                  Semestral (R$)
+                  <input name="semiannual" type="number" defaultValue={(plan.semiannualFee! / 100).toFixed(2)} min="0" max="1000000" step="0.01" required />
+                </label>
+                <label>
+                  Anual (R$)
+                  <input name="annual" type="number" defaultValue={(plan.annualFee! / 100).toFixed(2)} min="0" max="1000000" step="0.01" required />
+                </label>
+              </>
+            )}
+          </div>
           <div className="form-grid">
             <label>
               Dias de teste grátis
@@ -1309,8 +1404,9 @@ function PricingDialog({
           <p className="hint">
             <Info size={16} />
             <span>
-              O novo preço vale para os próximos cadastros e para quem está em
-              teste. Quem já assina mantém o valor atual. A tolerância vale para
+              {plans && "Informe o total de cada pagamento; zero tira o plano da página de planos. "}
+              Os novos preços valem para os próximos cadastros e para quem está
+              em teste. Quem já assina mantém o valor atual. A tolerância vale para
               todas as contas com bloqueio automático.
             </span>
           </p>

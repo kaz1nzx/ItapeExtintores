@@ -236,6 +236,7 @@ export const TUTORIAL: TutorialStep[] = [
         title: "Onde encontrar",
         items: [
           ["Assinatura", "Mostra até quando o seu teste ou plano vale. A mesma data fica sempre à vista no menu."],
+          ["Ver planos", "Abre a página com os planos mensal, semestral e anual, e o botão para assinar ou renovar."],
           ["Exportar dados", "Baixa uma cópia dos seus registros para guardar."],
           ["Tutorial", "Ficou com dúvida? Abra este tutorial de novo pelo botão Tutorial, no fim do menu."],
         ],

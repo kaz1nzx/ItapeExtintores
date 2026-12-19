@@ -5404,6 +5404,10 @@ form .unit-work label.installment-paid {
 .tutorial-link {
   margin-bottom: 0;
 }
+.sidebar-note .plan-link {
+  margin: 6px 0 -6px;
+  color: #fff;
+}
 .sidebar-note .plan-note {
   margin-top: 4px;
   color: #cbd1da;
@@ -5580,5 +5584,432 @@ form .unit-work label.installment-paid {
 @media print {
   .tutorial {
     display: none !important;
+  }
+}
+
+/* ------------------------------------------------------- planos e assinatura */
+.plans-page {
+  min-height: 100vh;
+}
+.plans-hero {
+  padding: 24px 24px 150px;
+  background: var(--shell);
+  color: #fff;
+}
+.plans-bar,
+.plans-intro,
+.plans-main {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+.plans-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.plans-bar .brand {
+  margin: 0;
+}
+.plans-bar nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.plans-bar .button {
+  background: transparent;
+  border-color: #ffffff3d;
+  color: #fff;
+  white-space: nowrap;
+}
+.plans-bar .button::after {
+  background: var(--red);
+}
+.plans-bar .button:hover {
+  border-color: var(--red);
+}
+.plans-login {
+  padding: 10px 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.plans-login:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.plans-intro {
+  padding-top: 64px;
+}
+.plans-intro .eyebrow {
+  color: #a3aab5;
+}
+.plans-intro h1 {
+  max-width: 24ch;
+  margin: 16px 0 18px;
+  font-size: clamp(34px, 4.6vw, 54px);
+  text-wrap: balance;
+}
+.plans-intro p {
+  max-width: 54ch;
+  font-size: 17px;
+  color: #b9bfc9;
+}
+.plans-main {
+  max-width: 1168px;
+  padding: 0 24px 56px;
+}
+.plans-main > :first-child {
+  margin-top: -100px;
+}
+.plans-standing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+  padding: 20px 26px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--red);
+}
+.plans-standing .eyebrow {
+  overflow-wrap: anywhere;
+}
+.plans-standing strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+.plans-standing p {
+  margin-top: 2px;
+}
+.plans-standing .plan-due {
+  margin: 0;
+  flex-shrink: 0;
+}
+.plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  padding: 28px 26px 26px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--line-2);
+}
+.plan-card.is-best {
+  background: var(--shell-2);
+  border-color: var(--shell-2);
+  border-top-color: var(--red);
+  color: #fff;
+}
+.plan-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+.plan-card h2 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.plan-tag {
+  padding: 5px 9px;
+  background: var(--green-wash);
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.is-best .plan-tag {
+  background: var(--red);
+  color: #fff;
+}
+.plan-card-price {
+  margin-top: 24px;
+  font-size: 16px;
+}
+.plan-card-price strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 46px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.plan-card-total {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.plan-card-total strong {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.plan-card-saving {
+  margin: 6px 0 26px;
+}
+.is-best p,
+.is-best .plan-card-total {
+  color: #c3c8d1;
+}
+.is-best strong {
+  color: #fff;
+}
+.is-best .plan-card-total {
+  border-top-color: #ffffff24;
+}
+.plan-card .full {
+  margin-top: auto;
+}
+.is-best .button.primary::after {
+  background: #fff;
+}
+.is-best .button.primary:hover {
+  color: var(--ink);
+  border-color: #fff;
+}
+.plans-contact {
+  margin-top: 18px;
+  padding: 16px 20px;
+  background: var(--amber-wash);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.plans-included {
+  margin-top: 72px;
+}
+.plans-included h2,
+.plans-help h2 {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.plans-included ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 32px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.plans-included li {
+  display: flex;
+  gap: 14px;
+  padding: 20px 0;
+  border-top: 1px solid var(--line-2);
+}
+.plans-included li svg {
+  flex-shrink: 0;
+  color: var(--red);
+}
+.plans-included li p,
+.plans-help li p {
+  margin-top: 4px;
+}
+.plans-help {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px 64px;
+  margin-top: 64px;
+}
+.plans-help ol {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: passo;
+}
+.plans-help li {
+  position: relative;
+  padding: 18px 0 18px 48px;
+  border-top: 1px solid var(--line-2);
+  counter-increment: passo;
+}
+.plans-help li::before {
+  content: counter(passo);
+  position: absolute;
+  left: 0;
+  top: 13px;
+  font-size: 26px;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  color: var(--red);
+}
+.plans-help details {
+  border-top: 1px solid var(--line-2);
+}
+.plans-help h2 + details {
+  margin-top: 22px;
+}
+.plans-help summary {
+  padding: 17px 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.plans-help summary::marker {
+  color: var(--red);
+}
+.plans-help details p {
+  padding: 0 0 18px 18px;
+}
+.plans-foot {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line-2);
+  font-size: 14px;
+  color: var(--steel);
+  overflow-wrap: anywhere;
+}
+/* Atalhos para a página dentro do sistema. */
+.plan-link {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.subscription-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.paywall-options {
+  margin: 14px 0 22px;
+}
+.paywall-options > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.paywall-options dt {
+  font-weight: 700;
+}
+.paywall-options dt small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--green);
+}
+.paywall-options dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* Escolha do plano ao registrar o pagamento. */
+.plan-choice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+.plan-choice legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.plan-choice label {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  cursor: pointer;
+}
+.plan-choice label:has(:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.plan-choice label:has(:focus-visible) {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.plan-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.plan-choice strong,
+.plan-choice small {
+  display: block;
+}
+.plan-choice small {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--steel);
+}
+@media (max-width: 760px) {
+  .plans-hero {
+    padding: 18px 16px 130px;
+  }
+  .plans-bar .brand {
+    font-size: 23px;
+  }
+  .plans-bar nav {
+    gap: 14px;
+  }
+  .plans-intro {
+    padding-top: 40px;
+  }
+  .plans-intro p {
+    font-size: 16px;
+  }
+  .plans-main {
+    padding: 0 16px 40px;
+  }
+  .plans-standing {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 18px;
+  }
+  .plans-included,
+  .plans-help {
+    margin-top: 48px;
+  }
+  .plans-help {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .plans-bar .brand-sub {
+    display: none;
+  }
+  .plans-bar .brand {
+    font-size: 20px;
+    gap: 8px;
+  }
+  .plans-bar .brand-mark {
+    width: 32px;
+    height: 36px;
+  }
+  .plan-choice {
+    grid-template-columns: 1fr;
   }
 }

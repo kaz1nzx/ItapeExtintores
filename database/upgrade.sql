@@ -198,12 +198,33 @@ create unique index if not exists itape_subscriptions_trial_document on itape_pr
 -- preço e os dias de teste) e só mudam pelo painel do administrador.
 create table if not exists public.itape_plan (
   id boolean primary key default true check (id),
-  monthly_fee bigint not null default 0 check (monthly_fee between 0 and 100000000),
+  monthly_fee bigint not null default 7990 check (monthly_fee between 0 and 100000000),
   trial_days integer not null default 3 check (trial_days between 0 and 60),
   grace_days integer not null default 5 check (grace_days between 0 and 30)
 );
+-- Preço de cada plano, pelo período inteiro: semestral a cada 6 meses e anual a
+-- cada 12. Zero tira o plano da página de assinatura.
+alter table public.itape_plan alter column monthly_fee set default 7990;
+alter table public.itape_plan add column if not exists semiannual_fee bigint not null default 39900 check (semiannual_fee between 0 and 100000000);
+alter table public.itape_plan add column if not exists annual_fee bigint not null default 69900 check (annual_fee between 0 and 100000000);
 insert into public.itape_plan default values on conflict do nothing;
 alter table public.itape_plan enable row level security;
+-- Meses que cada pagamento da conta cobre. monthly_fee é o valor cobrado por
+-- período: quem está no plano anual paga monthly_fee uma vez a cada 12 meses.
+alter table itape_private.subscriptions add column if not exists period_months integer not null default 1 check (period_months in (1, 6, 12));
+-- Uma vez só: o preço que ainda não tinha sido definido vira o do plano mensal.
+-- Quem já definiu um preço continua com ele.
+do $$
+begin
+  if not exists (select 1 from itape_private.migrations where name = 'plan-prices') then
+    if exists (select 1 from public.itape_plan where monthly_fee = 0) then
+      update public.itape_plan set monthly_fee = 7990;
+      update itape_private.subscriptions set monthly_fee = 7990 where status = 'trial' and monthly_fee = 0;
+    end if;
+    insert into itape_private.migrations(name) values ('plan-prices');
+  end if;
+end;
+$$;
 do $$
 begin
   if not exists (select 1 from pg_catalog.pg_policies where schemaname = 'public' and tablename = 'itape_plan' and policyname = 'public_read') then
@@ -268,6 +289,7 @@ begin
     -- Quem ainda não assina vê o preço do plano; quem já assina, o seu valor
     -- (inclusive zero, para contas cortesia).
     'monthlyFee', case when s.status = 'active' then s.monthly_fee else coalesce(nullif(s.monthly_fee, 0), plan.monthly_fee, 0) end,
+    'periodMonths', case when s.status = 'active' or s.monthly_fee > 0 then s.period_months else 1 end,
     'trialEndsAt', case when s.status = 'trial' then s.trial_ends_at end,
     'trialReused', coalesce(s.trial_reused, false),
     -- Primeiro dia sem acesso se a mensalidade não for paga; nulo quando a
@@ -355,17 +377,22 @@ begin
 end;
 $$;
 
--- Vencimento depois do próximo pagamento. Normalmente avança um mês a partir do
--- vencimento atual. Quem estava bloqueado por atraso volta a contar de hoje, e
--- quem assina durante o teste não perde os dias que faltam.
-create or replace function itape_private.next_paid_until(s itape_private.subscriptions) returns date
+-- Data a partir da qual o próximo pagamento conta. Normalmente, o vencimento
+-- atual. Quem estava bloqueado por atraso volta a contar de hoje, e quem assina
+-- durante o teste não perde os dias que faltam.
+create or replace function itape_private.paid_from(s itape_private.subscriptions) returns date
 language sql stable security definer set search_path = '' as $$
-  select (case
+  select case
     when s.status = 'trial' then greatest(today.day, (s.trial_ends_at at time zone 'America/Sao_Paulo')::date)
     when itape_private.account_state(s.owner_id) = 'expired' then today.day
     else coalesce(s.paid_until, today.day)
-  end + interval '1 month')::date
+  end
   from (select (now() at time zone 'America/Sao_Paulo')::date as day) today;
+$$;
+-- Vencimento depois do próximo pagamento, pelo período do plano da conta.
+create or replace function itape_private.next_paid_until(s itape_private.subscriptions) returns date
+language sql stable security definer set search_path = '' as $$
+  select (itape_private.paid_from(s) + make_interval(months => s.period_months))::date;
 $$;
 
 -- Defesa em profundidade: mesmo consultando as tabelas diretamente, uma conta
@@ -1379,7 +1406,7 @@ begin
   if not itape_private.is_admin() then raise exception 'Acesso restrito ao administrador.'; end if;
   return jsonb_build_object(
     'today', local_today,
-    'plan', (select jsonb_build_object('monthlyFee', monthly_fee, 'trialDays', trial_days, 'graceDays', grace_days) from public.itape_plan),
+    'plan', (select jsonb_build_object('monthlyFee', monthly_fee, 'semiannualFee', semiannual_fee, 'annualFee', annual_fee, 'trialDays', trial_days, 'graceDays', grace_days) from public.itape_plan),
     'accounts', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', u.id,
@@ -1397,7 +1424,9 @@ begin
         'trialReused', coalesce(s.trial_reused, false),
         'autoBlock', coalesce(s.auto_block, false),
         'nextPaidUntil', case when s.owner_id is null then (local_today + interval '1 month')::date else itape_private.next_paid_until(s) end,
+        'paidFrom', case when s.owner_id is null then local_today else itape_private.paid_from(s) end,
         'monthlyFee', coalesce(s.monthly_fee, 0),
+        'periodMonths', coalesce(s.period_months, 1),
         'paidUntil', s.paid_until,
         'lastPaymentOn', s.last_payment_on,
         'notes', coalesce(s.notes, ''),
@@ -1448,6 +1477,9 @@ declare
   target uuid;
   s itape_private.subscriptions%rowtype;
   fee bigint;
+  semiannual bigint;
+  annual bigint;
+  months integer;
   due date;
   trial_end date;
   trial integer;
@@ -1467,11 +1499,15 @@ begin
     if trial is null or trial < 0 or trial > 60 then raise exception 'O teste grátis vai de 0 a 60 dias.'; end if;
     if grace is null or grace < 0 or grace > 30 then raise exception 'A tolerância vai de 0 a 30 dias.'; end if;
     select * into plan from public.itape_plan for update;
-    update public.itape_plan set monthly_fee = fee, trial_days = trial, grace_days = grace where id;
-    update itape_private.subscriptions set monthly_fee = fee, updated_at = now() where status = 'trial' and monthly_fee = plan.monthly_fee;
+    -- A versão anterior do site manda só a mensalidade: os outros ficam.
+    semiannual := coalesce((command->>'semiannualFee')::bigint, plan.semiannual_fee);
+    annual := coalesce((command->>'annualFee')::bigint, plan.annual_fee);
+    if semiannual < 0 or semiannual > 100000000 or annual < 0 or annual > 100000000 then raise exception 'Preço do plano inválido.'; end if;
+    update public.itape_plan set monthly_fee = fee, semiannual_fee = semiannual, annual_fee = annual, trial_days = trial, grace_days = grace where id;
+    update itape_private.subscriptions set monthly_fee = fee, updated_at = now() where status = 'trial' and period_months = 1 and monthly_fee = plan.monthly_fee;
     insert into itape_private.admin_events(admin_id, account_id, action, details)
-    values(auth.uid(), null, 'pricing', jsonb_build_object('monthlyFee', fee, 'trialDays', trial, 'graceDays', grace,
-      'before', jsonb_build_object('monthlyFee', plan.monthly_fee, 'trialDays', plan.trial_days, 'graceDays', plan.grace_days)));
+    values(auth.uid(), null, 'pricing', jsonb_build_object('monthlyFee', fee, 'semiannualFee', semiannual, 'annualFee', annual, 'trialDays', trial, 'graceDays', grace,
+      'before', jsonb_build_object('monthlyFee', plan.monthly_fee, 'semiannualFee', plan.semiannual_fee, 'annualFee', plan.annual_fee, 'trialDays', plan.trial_days, 'graceDays', plan.grace_days)));
     return;
   end if;
   target := (command->>'accountId')::uuid;
@@ -1480,6 +1516,9 @@ begin
   -- registrar pagamento não libera o acesso por engano.
   insert into itape_private.subscriptions(owner_id) values(target) on conflict do nothing;
   select * into s from itape_private.subscriptions where owner_id = target for update;
+  -- Plano da conta: 1, 6 ou 12 meses por pagamento. Sem informar, fica o atual.
+  months := coalesce((command->>'months')::integer, s.period_months);
+  if months not in (1, 6, 12) then raise exception 'Período do plano inválido.'; end if;
   if k = 'status' then
     if command->>'status' is null or command->>'status' not in ('active', 'suspended') then raise exception 'Situação inválida.'; end if;
     if command->>'status' = 'suspended' and exists(select 1 from itape_private.admins where user_id = target) then raise exception 'Uma conta de administrador não pode ser suspensa.'; end if;
@@ -1504,17 +1543,23 @@ begin
         s.trial_ends_at := (trial_end + 1)::timestamp at time zone 'America/Sao_Paulo' - interval '1 second';
       end if;
     end if;
-    update itape_private.subscriptions set monthly_fee = fee, paid_until = due, notes = trim(coalesce(command->>'notes', '')),
+    update itape_private.subscriptions set monthly_fee = fee, period_months = months, paid_until = due, notes = trim(coalesce(command->>'notes', '')),
       auto_block = coalesce((command->>'autoBlock')::boolean, auto_block), trial_ends_at = s.trial_ends_at, updated_at = now() where owner_id = target;
     insert into itape_private.admin_events(admin_id, account_id, action, details)
-    values(auth.uid(), target, 'plan', jsonb_build_object('monthlyFee', fee, 'paidUntil', due, 'before', jsonb_build_object('monthlyFee', s.monthly_fee, 'paidUntil', s.paid_until)));
+    values(auth.uid(), target, 'plan', jsonb_build_object('monthlyFee', fee, 'months', months, 'paidUntil', due, 'before', jsonb_build_object('monthlyFee', s.monthly_fee, 'months', s.period_months, 'paidUntil', s.paid_until)));
   elsif k = 'payment' then
     -- O pedido traz o vencimento que o administrador viu. Repetir o mesmo
-    -- pagamento (duplo clique, resposta perdida) não avança dois meses.
+    -- pagamento (duplo clique, resposta perdida) não avança duas vezes.
     if s.paid_until is distinct from (command->>'paidUntil')::date then raise exception 'Os dados mudaram. Atualize e tente novamente.'; end if;
+    -- Valor e período do plano que o cliente pagou; passam a ser os da conta.
+    fee := coalesce((command->>'amount')::bigint, s.monthly_fee);
+    if fee < 0 or fee > 100000000 then raise exception 'Valor do pagamento inválido.'; end if;
     reactivate := coalesce((command->>'reactivate')::boolean, false) and s.status <> 'active';
+    s.period_months := months;
     due := itape_private.next_paid_until(s);
     update itape_private.subscriptions set
+      monthly_fee = fee,
+      period_months = months,
       paid_until = due,
       last_payment_on = local_today,
       status = case when reactivate then 'active' else status end,
@@ -1522,7 +1567,7 @@ begin
       updated_at = now()
     where owner_id = target;
     insert into itape_private.admin_events(admin_id, account_id, action, details)
-    values(auth.uid(), target, 'payment', jsonb_build_object('from', s.paid_until, 'to', due, 'amount', s.monthly_fee, 'reactivated', reactivate, 'previousStatus', s.status));
+    values(auth.uid(), target, 'payment', jsonb_build_object('from', s.paid_until, 'to', due, 'amount', fee, 'months', months, 'reactivated', reactivate, 'previousStatus', s.status));
   else raise exception 'Operação desconhecida.';
   end if;
 end;
@@ -1553,7 +1598,7 @@ begin
 end;
 $$;
 -- Uso interno: receberiam o id de qualquer conta.
-revoke all on function itape_private.account_state(uuid), itape_private.next_paid_until(itape_private.subscriptions), itape_private.clean_company(jsonb), itape_private.document(text) from public, anon, authenticated;
+revoke all on function itape_private.account_state(uuid), itape_private.paid_from(itape_private.subscriptions), itape_private.next_paid_until(itape_private.subscriptions), itape_private.clean_company(jsonb), itape_private.document(text) from public, anon, authenticated;
 revoke all on function itape_private.account_active(), itape_private.is_admin(), itape_private.access(), itape_private.start_trial(), itape_private.admin_overview(), itape_private.admin_command(jsonb) from public, anon;
 revoke all on function public.itape_access(), public.itape_start_trial(), public.itape_admin_overview(), public.itape_admin_command(jsonb) from public, anon;
 grant execute on function itape_private.account_active(), itape_private.is_admin(), itape_private.access(), itape_private.start_trial(), itape_private.admin_overview(), itape_private.admin_command(jsonb) to authenticated;

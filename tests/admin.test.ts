@@ -84,11 +84,48 @@ test("fila de cobrança traz vencidas antes das que vencem em breve, sem suspens
   assert.deepEqual(queue.map((a) => a.id), ["late", "soon"]);
 });
 
-test("pagamento avança um mês com o mesmo corte de fim de mês do banco", () => {
-  assert.equal(nextPaidUntil("2026-01-31", today), "2026-02-28");
-  assert.equal(nextPaidUntil("2026-09-10", today), "2026-10-10");
-  assert.equal(nextPaidUntil(null, today), "2026-10-24");
-  assert.equal(nextPaidUntil("2026-12-15", today), "2027-01-15");
+test("pagamento avança o período do plano com o mesmo corte de fim de mês do banco", () => {
+  const next = (paidFrom: string, months: number) =>
+    nextPaidUntil({ paidUntil: "2026-01-01", paidFrom }, months, today);
+  assert.equal(next("2026-01-31", 1), "2026-02-28");
+  assert.equal(next("2026-12-15", 1), "2027-01-15");
+  assert.equal(next("2026-08-31", 6), "2027-02-28");
+  assert.equal(next("2028-02-29", 12), "2029-02-28");
+  // Banco sem os planos: sempre um mês, pela data que ele calcular.
+  assert.equal(nextPaidUntil({ paidUntil: "2026-09-10" }, 1, today), "2026-10-10");
+  assert.equal(nextPaidUntil({ paidUntil: null }, 1, today), "2026-10-24");
+  assert.equal(nextPaidUntil({ paidUntil: null, nextPaidUntil: "2026-11-02" }, 1, today), "2026-11-02");
+});
+
+test("receita mensal divide o plano semestral e o anual pelos meses", () => {
+  const s = summarizeAccounts(
+    [
+      account({ id: "m", monthlyFee: 7990, periodMonths: 1, paidUntil: "2026-10-20" }),
+      account({ id: "s", monthlyFee: 39900, periodMonths: 6, paidUntil: "2026-10-20" }),
+      account({ id: "a", monthlyFee: 69900, periodMonths: 12, paidUntil: "2026-09-01" }),
+    ],
+    today,
+  );
+  assert.equal(s.mrr, 7990 + 6650 + 5825);
+  assert.equal(s.overdueAmount, 69900);
+});
+
+test("comandos e registro de ações levam o plano", () => {
+  const ok = (value: unknown) => adminCommandSchema.safeParse(value).success;
+  const payment = { kind: "payment", accountId: id, paidUntil: null, reactivate: true };
+  assert.ok(ok({ ...payment, months: 12, amount: 69900 }));
+  assert.ok(!ok({ ...payment, months: 3, amount: 100 }));
+  assert.ok(!ok({ ...payment, months: 6, amount: -1 }));
+  assert.ok(ok({ kind: "pricing", monthlyFee: 7990, semiannualFee: 39900, annualFee: 0, trialDays: 3, graceDays: 5 }));
+  const text = describeEvent({
+    id: 1,
+    action: "payment",
+    details: { from: "2026-12-22", to: "2027-12-22", amount: 69900, months: 12 },
+    createdAt: "2026-12-19T12:00:00Z",
+    admin: "dono@example.com",
+    account: "Fogo Zero",
+  }).replaceAll("\u00a0", " ");
+  assert.equal(text, "registrou o pagamento de Fogo Zero, plano anual de R$ 699,00 (22/12/2026 → 22/12/2027)");
 });
 
 test("valida comandos do administrador", () => {
@@ -166,7 +203,7 @@ test("registro de ações vira frase legível", () => {
   assert.equal(eventAuthor(signup), "Fogo Zero");
   assert.equal(describeEvent(signup), "criou a conta e começou o teste grátis, até 27/09/2026 às 17:00");
   assert.match(describeEvent({ ...signup, details: { reused: true } }), /CNPJ que já usou/);
-  assert.match(describeEvent({ ...base, action: "pricing", details: { monthlyFee: 9900, trialDays: 3, graceDays: 5 } }), /^alterou o plano: R\$\s99,00 por mês, 3 dias de teste e 5 de tolerância$/);
+  assert.match(describeEvent({ ...base, action: "pricing", details: { monthlyFee: 9900, trialDays: 3, graceDays: 5 } }), /^alterou os preços: R\$\s99,00 por mês, 3 dias de teste e 5 de tolerância$/);
 });
 
 test("reconhece conta suspensa e banco sem a atualização", () => {

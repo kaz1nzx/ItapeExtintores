@@ -1,8 +1,9 @@
 "use client";
-import { CreditCard, MessageCircle } from "lucide-react";
-import { money } from "@/lib/domain";
+import Link from "next/link";
+import { ArrowRight, CreditCard, MessageCircle } from "lucide-react";
 import { supportLink } from "@/lib/admin";
-import { dueLabel, localMoment, subscribeMessage, type Subscription } from "@/lib/subscription";
+import { planName, planPrice } from "@/lib/plans";
+import { dueLabel, localMoment, type Subscription } from "@/lib/subscription";
 import { PanelHeading } from "./primitives";
 
 const display = (date: string) => date.split("-").reverse().join("/");
@@ -11,16 +12,14 @@ export default function SubscriptionPanel({
   subscription,
   support,
   email,
-  company,
   now,
 }: {
   subscription: Subscription;
   support: string | null;
   email: string;
-  company?: string | null;
   now: string;
 }) {
-  const { status, paidUntil, monthlyFee, trialEndsAt, blocksOn } = subscription;
+  const { status, paidUntil, monthlyFee, periodMonths, trialEndsAt, blocksOn } = subscription;
   const trial = status === "trial";
   const due = dueLabel(subscription, now);
   return (
@@ -36,35 +35,34 @@ export default function SubscriptionPanel({
               ? "Todas as funções estão liberadas durante o teste. Ao terminar, o acesso pausa até você assinar e nenhum dado é apagado."
               : "Todas as funções estão liberadas para a sua empresa."}
           </p>
-          {support ? (
-            <a
-              className={`button ${trial ? "primary" : ""}`}
-              href={supportLink(
-                support,
-                trial
-                  ? subscribeMessage(email, company)
-                  : `Olá! Preciso de ajuda com a assinatura do ExtinPro da conta ${email}.`,
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle size={16} />
-              {trial ? "Assinar pelo WhatsApp" : "Falar sobre a assinatura"}
-            </a>
-          ) : (
-            trial && (
-              <p>
-                Para assinar, fale com o responsável pelo ExtinPro que atende a
-                sua loja e informe a conta {email}.
-              </p>
-            )
-          )}
+          <div className="subscription-actions">
+            <Link className={`button ${trial ? "primary" : ""}`} href="/assinatura">
+              {trial ? "Escolher um plano" : "Ver planos"}
+              <ArrowRight size={16} />
+            </Link>
+            {support && (
+              <a
+                className="button"
+                href={supportLink(
+                  support,
+                  `Olá! Preciso de ajuda com a assinatura do ExtinPro da conta ${email}.`,
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MessageCircle size={16} />
+                Falar sobre a assinatura
+              </a>
+            )}
+          </div>
         </div>
         <div>
-          <div className="setting-row">
-            <span>Mensalidade</span>
-            <strong>{monthlyFee > 0 ? money(monthlyFee) : trial ? "Consulte o valor" : "Sem cobrança"}</strong>
-          </div>
+          {!trial && (
+            <div className="setting-row">
+              <span>{monthlyFee > 0 ? planName(periodMonths) : "Plano"}</span>
+              <strong>{monthlyFee > 0 ? planPrice(monthlyFee, periodMonths) : "Sem cobrança"}</strong>
+            </div>
+          )}
           {trial && trialEndsAt && (
             <div className="setting-row">
               <span>Teste até</span>

@@ -38,15 +38,23 @@ export async function signedIn() {
   const { data, error } = await client.auth.getUser();
   return error || !data.user || data.user.is_anonymous ? null : client;
 }
-// Preço e dias de teste, públicos. Sem a atualização do banco, os padrões.
+// Preços e dias de teste, públicos. Sem a atualização do banco, os padrões.
 export async function currentPlan(): Promise<Plan> {
   if (!configured()) return DEFAULT_PLAN;
   const client = await supabase();
-  const { data } = await client
-    .from("itape_plan")
-    .select("monthly_fee, trial_days")
-    .maybeSingle();
-  return data
-    ? { monthlyFee: Number(data.monthly_fee), trialDays: data.trial_days }
-    : DEFAULT_PLAN;
+  // Todas as colunas: pedir pelo nome uma que o banco ainda não tem daria erro.
+  const { data } = await client.from("itape_plan").select("*").maybeSingle();
+  if (!data) return DEFAULT_PLAN;
+  if (data.annual_fee === undefined)
+    return {
+      ...DEFAULT_PLAN,
+      monthlyFee: Number(data.monthly_fee) || DEFAULT_PLAN.monthlyFee,
+      trialDays: data.trial_days,
+    };
+  return {
+    monthlyFee: Number(data.monthly_fee),
+    semiannualFee: Number(data.semiannual_fee),
+    annualFee: Number(data.annual_fee),
+    trialDays: data.trial_days,
+  };
 }

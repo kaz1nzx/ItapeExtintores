@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, CalendarClock, Database, MailCheck, ShieldCheck } from "lucide-react";
 import { money, QUOTATION_COMPANY } from "@/lib/domain";
 import { daysText, signupProblem, signupSchema, type Plan } from "@/lib/signup";
+import { planOptions } from "@/lib/plans";
 import AuthShell, { PasswordField, ResendButton, post } from "./auth-shell";
 import CompanyFields, { readCompany } from "./company-fields";
 import { problem } from "./primitives";
@@ -14,6 +15,7 @@ export default function SignupForm({ plan }: { plan: Plan }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const lock = useRef(false);
   const trial = plan.trialDays > 0;
+  const options = planOptions(plan);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (lock.current) return;
@@ -101,8 +103,14 @@ export default function SignupForm({ plan }: { plan: Plan }) {
         <p className="auth-lead">
           Os dados da empresa saem nos seus orçamentos e podem ser alterados
           depois em Configurações.
-          {plan.monthlyFee > 0 &&
-            ` ${trial ? "Depois do teste" : "Assinatura"}, ${money(plan.monthlyFee)} por mês.`}
+          {options.length > 0 && (
+            <>
+              {" "}
+              {trial ? "Depois do teste" : "Planos"}, a partir de{" "}
+              {money(Math.min(...options.map((o) => o.perMonth)))} por mês.{" "}
+              <Link href="/assinatura">Ver planos</Link>
+            </>
+          )}
         </p>
         <form onSubmit={submit}>
           <fieldset disabled={busy}>

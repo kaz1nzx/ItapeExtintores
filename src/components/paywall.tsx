@@ -1,8 +1,10 @@
 "use client";
-import { Check, Database, Lock, LogOut, MessageCircle, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Check, Database, Lock, LogOut, MessageCircle, RefreshCw } from "lucide-react";
 import { money } from "@/lib/domain";
 import { supportLink } from "@/lib/admin";
-import { subscribeMessage, type Access } from "@/lib/subscription";
+import { planName, planPrice, type PlanOption } from "@/lib/plans";
+import { paymentMessage, type Access } from "@/lib/subscription";
 import { useLogout } from "./use-logout";
 
 const features = [
@@ -19,10 +21,13 @@ export default function Paywall({
   access,
   email,
   support,
+  options,
 }: {
   access: Access;
   email: string;
   support: string | null;
+  // Planos à venda, para quem ainda vai assinar.
+  options: PlanOption[];
 }) {
   const { busy, error, logout } = useLogout();
   const late = access.status === "expired";
@@ -52,57 +57,74 @@ export default function Paywall({
       </h1>
       <p>
         {late ? (
-          <>Regularize a mensalidade para voltar a usar o sistema de onde parou.</>
+          <>Renove o plano para voltar a usar o sistema de onde parou.</>
         ) : access.trialReused ? (
           <>
             O teste vale uma vez por empresa. Assine para liberar esta conta ou
             entre com a conta que sua empresa já usava.
           </>
         ) : (
-          <>Assine para liberar as funções novamente e continuar de onde parou.</>
+          <>Escolha um plano para liberar as funções e continuar de onde parou.</>
         )}
       </p>
       <div className="paywall-grid">
-        <section className="panel paywall-plan" aria-label="Plano mensal">
-          <span className="eyebrow">Plano mensal</span>
-          <strong className="paywall-price">
-            {access.monthlyFee > 0 ? (
-              <>
-                {money(access.monthlyFee)} <small>por mês</small>
-              </>
+        {late ? (
+          <section className="panel paywall-plan" aria-label="Seu plano">
+            <span className="eyebrow">{planName(access.periodMonths)}</span>
+            <strong className="paywall-price">
+              {access.monthlyFee > 0 ? planPrice(access.monthlyFee, access.periodMonths) : "Consulte o valor"}
+            </strong>
+            <ul>
+              {features.map((f) => (
+                <li key={f}>
+                  <Check size={16} aria-hidden="true" /> {f}
+                </li>
+              ))}
+            </ul>
+            {support ? (
+              <a
+                className="button primary full"
+                href={supportLink(support, paymentMessage(access, email, company))}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MessageCircle size={17} />
+                Pagar pelo WhatsApp
+              </a>
             ) : (
-              "Consulte o valor"
+              <p className="panel-note">
+                Fale com o responsável pelo ExtinPro que atende a sua loja e
+                informe a conta {email}.
+              </p>
             )}
-          </strong>
-          <ul>
-            {features.map((f) => (
-              <li key={f}>
-                <Check size={16} aria-hidden="true" /> {f}
-              </li>
-            ))}
-          </ul>
-          {support ? (
-            <a
-              className="button primary full"
-              href={supportLink(
-                support,
-                late
-                  ? `Olá! Quero pagar a mensalidade do ExtinPro${company ? ` de ${company}` : ""} (conta ${email}).`
-                  : subscribeMessage(email, company),
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle size={17} />
-              {late ? "Pagar pelo WhatsApp" : "Assinar pelo WhatsApp"}
-            </a>
-          ) : (
-            <p className="panel-note">
-              Fale com o responsável pelo ExtinPro que atende a sua loja e
-              informe a conta {email}.
-            </p>
-          )}
-        </section>
+            <Link className="plan-link" href="/assinatura">
+              Ver os outros planos
+            </Link>
+          </section>
+        ) : (
+          <section className="panel paywall-plan" aria-label="Planos">
+            <span className="eyebrow">Planos</span>
+            {options.length ? (
+              <dl className="paywall-options">
+                {options.map((o) => (
+                  <div key={o.months}>
+                    <dt>
+                      {o.name}
+                      {o.savings > 0 && <small>Economia de {money(o.savings)}</small>}
+                    </dt>
+                    <dd>{planPrice(o.total, o.months)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <strong className="paywall-price">Consulte o valor</strong>
+            )}
+            <Link className="button primary full" href="/assinatura">
+              Escolher meu plano
+              <ArrowRight size={17} />
+            </Link>
+          </section>
+        )}
         <section className="panel paywall-data" aria-label="Seus dados guardados">
           <Database size={24} aria-hidden="true" />
           <h2>{anything ? "Nada foi apagado" : "Sua conta continua aqui"}</h2>

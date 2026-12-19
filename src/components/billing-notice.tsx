@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CalendarClock, MessageCircle, TriangleAlert, X } from "lucide-react";
-import { money } from "@/lib/domain";
 import { subscriptionNotice, supportLink } from "@/lib/admin";
+import { planName, planPrice } from "@/lib/plans";
+import { paymentMessage } from "@/lib/subscription";
 
 const display = (date: string) => date.split("-").reverse().join("/");
 
@@ -12,6 +14,7 @@ export default function BillingNotice({
   paidUntil,
   blocksOn,
   monthlyFee,
+  periodMonths,
   now,
   support,
   email,
@@ -20,6 +23,7 @@ export default function BillingNotice({
   // Primeiro dia sem acesso, nas contas com bloqueio automático.
   blocksOn: string | null;
   monthlyFee: number;
+  periodMonths?: number;
   now: string;
   support: string | null;
   email: string;
@@ -64,7 +68,7 @@ export default function BillingNotice({
         <strong>Seu plano {when}</strong>
         <p>
           Vencimento em {display(paidUntil!)}
-          {monthlyFee ? ` · ${money(monthlyFee)}` : ""}.{" "}
+          {monthlyFee ? ` · ${planName(periodMonths)}, ${planPrice(monthlyFee, periodMonths)}` : ""}.{" "}
           {blocksOn
             ? `Sem o pagamento, o acesso pausa em ${display(blocksOn)}.`
             : overdue
@@ -72,10 +76,13 @@ export default function BillingNotice({
               : "Pague até a data para seguir usando o sistema sem interrupção."}
         </p>
       </div>
+      <Link className="button" href="/assinatura">
+        Ver planos
+      </Link>
       {support && (
         <a
           className="button"
-          href={supportLink(support, `Olá! Quero pagar a mensalidade do ExtinPro da conta ${email}.`)}
+          href={supportLink(support, paymentMessage({ monthlyFee, periodMonths }, email))}
           target="_blank"
           rel="noopener noreferrer"
         >

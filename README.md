@@ -71,12 +71,14 @@ Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em
 
 1. **Cadastro:** em **/cadastro**, a pessoa informa os dados da empresa (os mesmos campos de Configurações), o e-mail de acesso e uma senha. O CNPJ é conferido pelos dígitos verificadores, inclusive no formato com letras. Só o complemento da razão social e o e-mail da empresa são opcionais.
 2. **Confirmação:** com a confirmação de e-mail ligada no Supabase, chega um link que precisa ser aberto no mesmo navegador do cadastro. Em outro navegador, o e-mail é confirmado e a pessoa entra com a senha.
-3. **Teste de 3 dias:** começa no primeiro acesso, com tudo liberado. Um dia antes do fim, um aviso no topo mostra o prazo, com o botão **Assinar**; antes disso, a data fica em **Configurações**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
-4. **Fim do teste:** o acesso pausa sozinho. O banco recusa leitura e gravação, mesmo fora do site, e o cliente vê a tela de assinatura com o preço, a contagem do que já cadastrou e o botão do WhatsApp. **Nenhum dado é apagado.**
+3. **Teste de 3 dias:** começa no primeiro acesso, com tudo liberado. Um dia antes do fim, um aviso no topo mostra o prazo, com o botão **Assinar**, que abre a página de planos; antes disso, a data fica em **Configurações**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
+4. **Fim do teste:** o acesso pausa sozinho. O banco recusa leitura e gravação, mesmo fora do site, e o cliente vê a tela de assinatura com os planos, a contagem do que já cadastrou e o botão **Escolher meu plano**. **Nenhum dado é apagado.**
 5. **Assinatura:** ao receber, use **Administração → Contas → Liberar** (ou **Registrar pagamento**). O acesso volta na hora, com tudo o que foi cadastrado.
 6. **Atraso:** quem se cadastrou pelo site tem bloqueio automático. Passados o vencimento e a tolerância (5 dias), o acesso pausa até você registrar o pagamento. Contas anteriores a esta versão continuam com suspensão só manual; em **Editar assinatura**, a opção **Bloquear sozinha se atrasar** muda isso conta a conta.
 
-O preço, os dias de teste e a tolerância ficam em **Administração → Preço e teste**. Enquanto o preço for zero, as telas mostram "Consulte o valor". O pagamento é combinado pelo WhatsApp e registrado por você: ainda não há cobrança automática por Pix, boleto ou cartão.
+**Planos:** a página **/assinatura** é pública e mostra os três, com as mesmas funções: **Mensal** (R$ 79,90), **Semestral** (R$ 399,00 a cada 6 meses) e **Anual** (R$ 699,00 a cada 12 meses). Visitante segue para o cadastro; quem já tem conta vê o próprio plano e o vencimento, e escolhe um plano pelo WhatsApp, mesmo com o acesso pausado.
+
+Os preços, os dias de teste e a tolerância ficam em **Administração → Preços e teste**. Um preço zero tira aquele plano da página. O pagamento é combinado pelo WhatsApp e registrado por você: ainda não há cobrança automática por Pix, boleto ou cartão.
 
 **Esqueci minha senha:** o link em **/login** envia um e-mail para criar uma senha nova, que também precisa ser aberto no mesmo navegador do pedido.
 
@@ -88,7 +90,7 @@ O preço, os dias de teste e a tolerância ficam em **Administração → Preço
 4. Configure um **SMTP próprio** em Authentication → Emails. O envio de e-mail padrão do Supabase só atende membros da equipe do projeto, com limite muito baixo: sem SMTP, o cliente não recebe o link. A alternativa é desligar **Confirm email**; aí a conta entra direto, sem provar que o e-mail existe, e a recuperação de senha continua dependendo do SMTP.
 5. Se quiser os e-mails em português, traduza os modelos **Confirm signup** e **Reset password** mantendo o link `{{ .ConfirmationURL }}`.
 6. Defina `SUPPORT_WHATSAPP` na hospedagem. Sem ele, o botão de assinar não aparece.
-7. Em **Administração → Preço e teste**, informe a mensalidade.
+7. Em **Administração → Preços e teste**, confira os preços dos três planos.
 
 ## Administração das contas (assinaturas)
 
@@ -111,7 +113,7 @@ A página **/admin** é o painel do dono do sistema. Ela lista todas as contas c
 
 - **Novo cliente:** quem se cadastra pelo site aparece em **Administração → Contas** como **Em teste** e, depois, **Teste encerrado**, com um botão para chamar no WhatsApp. Para dar mais prazo, altere a data do teste em **Editar assinatura**. Um usuário criado em Authentication → Users aparece como **Aguardando ativação** e só entra depois que você clicar em **Ativar**.
 - **Registro de ações:** a Visão geral da administração lista as últimas ativações, suspensões, edições de assinatura e pagamentos, com quem fez e quando.
-- **Pagamento recebido:** use **Registrar pagamento**. O vencimento avança um mês a partir do vencimento atual. Se a conta estiver suspensa, a mesma janela reativa o acesso.
+- **Pagamento recebido:** use **Registrar pagamento** e marque o plano que o cliente pagou. O vencimento avança 1, 6 ou 12 meses a partir do vencimento atual, e o plano e o valor ficam valendo para as próximas cobranças. Se a conta estiver suspensa, a mesma janela reativa o acesso.
 - **Aviso ao cliente:** 3 dias antes do vencimento, e enquanto estiver vencida, a conta vê no topo do sistema um aviso com a data e o valor. A data (“Vence em 22/12/2026”) fica sempre no menu e em **Configurações → Assinatura**. Com `SUPPORT_WHATSAPP` no `.env.local` (seu número com DDD, por exemplo `11987654321`), o aviso e a tela de acesso suspenso ganham um botão que abre uma conversa com você.
 - **Cliente parou de pagar:** clique em **Suspender**. O bloqueio é imediato: ao abrir o sistema, o cliente vê a tela "Acesso suspenso", e o banco recusa leitura e gravação dessa conta, mesmo fora do site. Os dados ficam guardados, e **Reativar** devolve tudo como estava.
 - Contas em atraso aparecem em destaque (visão geral, contador no menu e filtro **Em atraso**). Só são bloqueadas sozinhas as que têm **Bloquear sozinha se atrasar** marcado, o padrão de quem se cadastrou pelo site.
@@ -203,6 +205,7 @@ As verificações executadas estão em `VALIDACAO.md`.
 ```text
 src/app/                 Rotas Next.js, login e API
 src/app/admin/           Painel do administrador (contas e assinaturas)
+src/app/assinatura/      Planos mensal, semestral e anual
 src/app/cadastro/        Criação de conta com os dados da empresa
 src/app/auth/callback/   Retorno dos links enviados por e-mail
 src/components/          Interface, formulários e gráfico
@@ -211,6 +214,7 @@ src/lib/apply.ts         Efeito de cada operação (demonstração e resposta im
 src/lib/search.ts        Listas e fichas na demonstração
 src/lib/insights.ts      Comparação de períodos, meta e previsão de recargas
 src/lib/signup.ts        Regras do cadastro, CNPJ e plano
+src/lib/plans.ts         Planos, preços e economia de cada um
 src/lib/subscription.ts  Teste grátis e situação da assinatura
 src/lib/supabase.ts      Cliente Supabase no servidor
 src/proxy.ts             Renovação da sessão

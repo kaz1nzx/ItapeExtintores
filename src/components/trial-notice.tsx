@@ -1,6 +1,6 @@
 "use client";
+import Link from "next/link";
 import { Hourglass } from "lucide-react";
-import { money } from "@/lib/domain";
 import { localMoment, trialEnding, trialLabel } from "@/lib/subscription";
 
 // Da véspera do fim do teste em diante, sem opção de fechar: ninguém deve ser
@@ -8,14 +8,10 @@ import { localMoment, trialEnding, trialLabel } from "@/lib/subscription";
 // Configurações.
 export default function TrialNotice({
   trialEndsAt,
-  monthlyFee,
   now,
-  onSubscribe,
 }: {
   trialEndsAt: string;
-  monthlyFee: number;
   now: string;
-  onSubscribe: () => void;
 }) {
   if (!trialEnding(trialEndsAt, now)) return null;
   return (
@@ -24,14 +20,13 @@ export default function TrialNotice({
       <div>
         <strong>Seu teste grátis {trialLabel(trialEndsAt, now)}</strong>
         <p>
-          Tudo liberado até {localMoment(trialEndsAt)}. Assine
-          {monthlyFee > 0 ? ` por ${money(monthlyFee)} ao mês` : ""} para
+          Tudo liberado até {localMoment(trialEndsAt)}. Escolha um plano para
           continuar; o que você cadastrou fica guardado de qualquer forma.
         </p>
       </div>
-      <button className="primary" onClick={onSubscribe}>
+      <Link className="button primary" href="/assinatura">
         Assinar
-      </button>
+      </Link>
     </div>
   );
 }
