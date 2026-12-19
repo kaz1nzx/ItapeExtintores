@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyCommand, companySchema, emptyStore, QUOTATION_COMPANY, today, withDefaults, type Store, type User } from "../src/lib/domain";
+import { applyCommand } from "../src/lib/apply";
+import { companySchema, emptyStore, QUOTATION_COMPANY, today, withDefaults, type Store, type User } from "../src/lib/domain";
 
 const user: User = { id: "owner", name: "Administrador", role: "admin" };
 const company = { ...QUOTATION_COMPANY, name: "Empresa A", cnpj: "48.936.509/0001-77", email: "contato@example.com", address: "Rua Um, 10", city: "São Paulo / SP", contact: "Contato A", phone: "(11) 99999-9999" };

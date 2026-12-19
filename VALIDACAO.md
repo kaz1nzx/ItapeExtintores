@@ -75,3 +75,31 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 
 - Não executado no Supabase real. Sem o `upgrade.sql`, o site usa as funções anteriores e continua funcionando como antes, com o histórico inteiro.
 - Uma loja com 30 vendas por dia chega a cerca de 3,6 MB por resposta, por causa de um ano de validades pendentes: abaixo do limite, mas sem muita folga.
+
+## Cadastro pelo site, teste grátis e assinatura (19/12/2026)
+
+- `npm test` (82 testes, 9 novos: CNPJ numérico e com letras, campos do cadastro, destino seguro dos links, mensagens do Auth, fim do teste no fuso de São Paulo, situação das contas e preço do plano), `npm run check` e `npm run build`: aprovados.
+- SQL em PGlite: banco novo, e banco com a versão publicada e contas existentes, com o `upgrade.sql` aplicado duas vezes em cada um. A conta ativa continuou ativa mesmo com vencimento antigo, a suspensa continuou suspensa e um teste em andamento não mudou ao repetir a atualização. `verify.sql` passou a cobrir: cadastro com os dados da empresa, um teste por CNPJ, bloqueio de leitura e gravação no fim do teste com os dados preservados, liberação pelo pagamento, prorrogação, preço só alterado por administrador e bloqueio automático por atraso. Controle: o novo `verify.sql` falha no banco publicado.
+- Build de produção no Edge, contra um servidor local que imita o Supabase Auth e executa o SQL do projeto em PGlite. Roteiro completo aprovado: cadastro, confirmação por e-mail, empresa igual em Configurações, uso no teste, CNPJ repetido, fim do teste com a tela aberta, preço, pagamento, dados de volta, atraso, recuperação de senha no mesmo navegador e em outro, e demonstração. Sem erros de JavaScript ou de CSP, e sem transbordo horizontal em 1440 e 390 px.
+- O roteiro encontrou um defeito, já corrigido: o retorno do link do e-mail podia trocar `127.0.0.1` por `localhost` e perder a sessão.
+- Também corrigidos: til e cedilha cortados nos títulos em maiúsculas, e botão "Ver todos os produtos" cortado no celular.
+
+### Limites
+
+- Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Nenhum e-mail de verdade foi enviado; a entrega depende do SMTP configurado no projeto.
+- O pagamento é registrado à mão pelo administrador. Não há cobrança automática.
+- O limite de cadastros por IP e por e-mail fica na memória do servidor. Na Vercel, cada instância conta separado.
+- O cadastro ainda não apresenta termos de uso nem política de privacidade.
+
+## Loja completa (19/12/2026)
+
+- `npm test` (97 testes, 15 novos: serviços, parcelas, orçamento, devolução, cancelamento, ajuste, ordem de serviço, CPF, buscas e PDF da ordem), `npm run check` e `npm run build`: aprovados.
+- SQL em PGlite: banco novo e banco com a versão publicada, com o `upgrade.sql` aplicado duas vezes em cada um. `verify.sql` passou a cobrir as operações novas e o isolamento entre lojas.
+- Migração de uma loja com 12 vendas, compra e despesa antigas: nenhuma quantidade mudou, os nomes repetidos viraram um cliente só, e os valores recebidos e pagos fecharam.
+- Comparação entre as regras do site e as do banco: mais de mil operações sorteadas, com o mesmo resultado nas duas.
+- Edge, com o SQL do projeto em PGlite: produto, serviço, compra a prazo, venda em 3 parcelas, recebimento parcial, orçamento aprovado, cliente, extintor, ordem até a entrega, devolução, cancelamento, ajuste, 3 PDFs e exportação. O roteiro de cadastro e assinatura foi repetido. Demonstração inspecionada em 1440 e 390 px, sem transbordamento.
+- O site novo também foi aberto sobre o banco sem a atualização: cadastro de produto, compra, venda e orçamentos continuam funcionando.
+
+### Limites
+
+- Não executado no Supabase real: falta aplicar o `upgrade.sql` atual.

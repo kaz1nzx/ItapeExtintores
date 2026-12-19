@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { configured, supabase } from "@/lib/supabase";
-import { clientIp, json, readBody, sameOrigin } from "@/lib/http";
+import { clientIp, json, readBody, sameOrigin, tooMany } from "@/lib/http";
 import { createLimiter } from "@/lib/rate-limit";
 
 // O login passa pelo servidor do site, então o Supabase vê o mesmo IP para
@@ -10,14 +10,6 @@ import { createLimiter } from "@/lib/rate-limit";
 const WINDOW = 15 * 60_000;
 const byEmail = createLimiter({ limit: 8, windowMs: WINDOW });
 const byIp = createLimiter({ limit: 40, windowMs: WINDOW });
-const tooMany = (seconds: number) =>
-  json(
-    {
-      error: `Muitas tentativas de entrada. Aguarde ${Math.ceil(seconds / 60)} min e tente de novo.`,
-    },
-    429,
-    { "Retry-After": String(seconds) },
-  );
 
 export async function POST(request: Request) {
   try {
@@ -56,13 +48,22 @@ export async function POST(request: Request) {
   const email = parsed.data.email.trim().toLowerCase();
   const ip = clientIp(request);
   const wait = Math.max(byEmail.wait(email), ip ? byIp.wait(ip) : 0);
-  if (wait) return tooMany(wait);
+  if (wait) return tooMany("entrada", wait);
   const { error } = await client.auth.signInWithPassword({
     email,
     password: parsed.data.password,
   });
   if (error) {
-    if (error.status === 429) return tooMany(300);
+    if (error.status === 429) return tooMany("entrada", 300);
+    // O Supabase só informa isto depois de conferir a senha.
+    if (error.code === "email_not_confirmed")
+      return json(
+        {
+          error: "Falta confirmar seu e-mail. Abra o link que enviamos no cadastro.",
+          unconfirmed: true,
+        },
+        403,
+      );
     // Falha do Supabase ou da rede não é tentativa de senha.
     if (error.status && error.status >= 400 && error.status < 500) {
       byEmail.fail(email);

@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy, newNonce } from "@/lib/security";
 
 // Rotas que usam a sessão: renovam o token e, nas privadas, exigem login.
-const SESSION = ["/app", "/admin", "/login"];
-const PRIVATE = ["/app", "/admin"];
+const SESSION = ["/app", "/admin", "/login", "/cadastro", "/nova-senha"];
+const PRIVATE = ["/app", "/admin", "/nova-senha"];
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;

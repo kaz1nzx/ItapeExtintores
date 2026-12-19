@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
 import { Hourglass, Lock, LogOut, MessageCircle, RefreshCw } from "lucide-react";
 import { supportLink } from "@/lib/admin";
+import { useLogout } from "./use-logout";
 
 // Mostrada no lugar do painel quando a conta está suspensa ou ainda não foi
 // ativada pelo administrador. Os dados continuam no banco; o bloqueio vale
@@ -16,24 +16,7 @@ export default function Suspended({
   status?: "suspended" | "pending";
 }) {
   const pending = status === "pending";
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function logout() {
-    setBusy(true);
-    setError("");
-    try {
-      const r = await fetch("/api/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "logout" }),
-      });
-      if (!r.ok) throw new Error();
-      window.location.assign("/login");
-    } catch {
-      setError("Não foi possível sair. Verifique a conexão e tente novamente.");
-      setBusy(false);
-    }
-  }
+  const { busy, error, logout } = useLogout();
   return (
     <main className="standalone suspended-page">
       <span className="suspended-mark" aria-hidden="true">

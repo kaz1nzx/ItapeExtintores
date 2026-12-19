@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Flame,
@@ -11,7 +11,6 @@ import {
   FileText,
   Settings2,
   ChevronRight,
-  ChevronLeft,
   Plus,
   ArrowUpRight,
   ArrowDownLeft,
@@ -35,20 +34,28 @@ import {
   ArrowRight,
   CalendarClock,
   ShieldUser,
+  ClipboardList,
+  Info,
+  SlidersHorizontal,
+  Users,
 } from "lucide-react";
 import {
-  applyCommand,
   type Command,
   type Expense,
+  type Bill,
   type Movement,
+  type Order,
   type Product,
+  type Quotation,
   type Store,
   type User,
-  type Validity,
-  type Quotation,
   ALERT_DAYS,
+  checkCommand,
+  documentNumber,
+  itemName,
   mergeRecords,
   money,
+  operationOf,
   summarize,
   today,
   daysBefore,
@@ -56,24 +63,53 @@ import {
   withDefaults,
   reminderNeedsAttention,
 } from "@/lib/domain";
-import OperationForm, { type FormMode } from "./operation-form";
+import { applyCommand } from "@/lib/apply";
+import {
+  ArchiveForm,
+  DismissForm,
+  ExpenseForm,
+  ProductForm,
+  PurchaseForm,
+  RenewForm,
+  ValidityForm,
+} from "./operation-form";
 import CompanyForm from "./company-form";
-import { Empty, Extinguisher, Metric, PanelHeading, TrendLine, download, problem } from "./primitives";
+import { Empty, Extinguisher, Metric, PanelHeading, Pagination, Tabs, TrendLine, displayDate, download, problem } from "./primitives";
 import { CountUp, Reveal } from "./motion";
 import Chart from "./chart";
-import ValidityPage, {
-  ValidityStrip,
-  ValidityUpgradeNotice,
-} from "./validity";
+import ValidityPage, { ValidityStrip, ValidityUpgradeNotice } from "./validity";
 import { goalFor, monthChunks, monthName, neededRange, previousPeriod } from "@/lib/insights";
 import GoalPanel from "./goal";
 import RechargeForecast from "./forecast";
 import Onboarding, { type Step } from "./onboarding";
 import BillingNotice from "./billing-notice";
+import TrialNotice from "./trial-notice";
+import SubscriptionPanel from "./subscription-panel";
+import { NO_SUBSCRIPTION, trialOver, type Subscription } from "@/lib/subscription";
 import AmountDialog from "./amount-dialog";
+import { ShopProvider, type Dialog, type Saved } from "./shop";
+import SaleForm, { SellDialog } from "./sale-forms";
+import QuotesPage, { QuotationDialog } from "./quotes";
+import {
+  AdjustDialog,
+  CancelDialog,
+  MOVEMENTS,
+  OperationDialog,
+  ReturnDialog,
+} from "./operations";
+import BillsPanel, { DueDialog, PayDialog, ReceivableDialog } from "./bills";
+import CustomersPage, {
+  CustomerArchiveDialog,
+  CustomerDialog,
+  UnitArchiveDialog,
+  UnitDialog,
+} from "./customers";
+import OrdersPage, { FinishDialog, OrderDialog, OrderForm } from "./orders";
 
 const nav = [
   { id: "overview", label: "Visão geral", icon: LayoutDashboard },
+  { id: "customers", label: "Clientes", icon: Users },
+  { id: "orders", label: "Ordens de serviço", icon: ClipboardList },
   { id: "stock", label: "Estoque", icon: Boxes },
   { id: "movements", label: "Movimentações", icon: ArrowLeftRight },
   { id: "validity", label: "Validades", icon: CalendarClock },
@@ -85,15 +121,22 @@ const nav = [
 type Page = (typeof nav)[number]["id"];
 const subtitles: Record<Page, string> = {
   overview: "Uma visão clara de tudo que movimenta o seu negócio.",
+  customers: "Quem compra de você, com histórico, extintores e o que falta receber.",
+  orders: "Do extintor que chega para recarga até a entrega ao cliente.",
   stock: "Cada produto no lugar certo. Cada unidade sob controle.",
   movements: "Acompanhe as entradas e saídas da sua operação.",
-  quotations: "Todos os orçamentos das suas vendas, prontos para baixar em PDF.",
+  quotations: "Da proposta à venda: envie, acompanhe a resposta e registre.",
   validity: "Cada extintor vendido, com a data certa para voltar ao cliente.",
   finance: "Entenda seus custos e acompanhe seus resultados.",
   reports: "Os números que ajudam a decidir o próximo passo.",
   settings: "Sua conta, seus dados e suas preferências.",
 };
-const displayDate = (date: string) => date.split("-").reverse().join("/");
+// Nessas a tela já tem tudo para mostrar o resultado antes da resposta do
+// servidor. As demais dependem de registros fora da janela de dados.
+const INSTANT = new Set<Command["kind"]>([
+  "company", "goal", "recharge_price", "reminder", "reminder_complete", "product", "archive", "adjustment",
+  "sale", "purchase", "batch", "expense", "validity", "validity_renew", "validity_dismiss",
+]);
 // Formatadores estáveis para o contador animado (CountUp recebe a função pronta).
 const integer = (n: number) => String(Math.round(n));
 const units = (n: number) => `${Math.round(n)} un.`;
@@ -104,7 +147,7 @@ export default function Workspace({
   user,
   demo = false,
   admin = false,
-  subscription = { paidUntil: null, monthlyFee: 0 },
+  subscription = NO_SUBSCRIPTION,
   support = null,
 }: {
   initial: Store;
@@ -112,7 +155,7 @@ export default function Workspace({
   demo?: boolean;
   admin?: boolean;
   // Assinatura da própria conta, registrada no painel do administrador.
-  subscription?: { paidUntil: string | null; monthlyFee: number };
+  subscription?: Subscription;
   support?: string | null;
 }) {
   const [store, setStore] = useState(() => withDefaults(initial));
@@ -122,12 +165,18 @@ export default function Workspace({
   const [ready, setReady] = useState(() => Array.isArray(initial.validities));
   const [remindersReady, setRemindersReady] = useState(() => demo || Array.isArray(initial.reminders));
   const [calendarToday, setCalendarToday] = useState(today);
+  const trialEndsAt = subscription.status === "trial" ? (subscription.trialEndsAt ?? null) : null;
   useEffect(() => {
-    const update = () => setCalendarToday(today());
+    const update = () => {
+      // O teste terminou com a tela aberta: /app mostra como assinar. O banco
+      // já recusa qualquer registro a partir deste instante.
+      if (trialEndsAt && trialOver(trialEndsAt)) window.location.assign("/app");
+      else setCalendarToday(today());
+    };
     const timer = window.setInterval(update, 60_000);
     window.addEventListener("focus", update);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", update); };
-  }, []);
+  }, [trialEndsAt]);
   function receive(data: Store) {
     setReady(Array.isArray(data.validities));
     setRemindersReady(Array.isArray(data.reminders));
@@ -138,15 +187,13 @@ export default function Workspace({
   const [period, setPeriod] = useState<"week" | "month">("month");
   const [anchor, setAnchor] = useState(today());
   const [query, setQuery] = useState("");
-  const [quotationQuery, setQuotationQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [movementKind, setMovementKind] = useState("all");
   const [tablePage, setTablePage] = useState(0);
-  const [form, setForm] = useState<{
-    mode: FormMode;
-    product?: Product;
-    validity?: Validity;
-  } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [customer, setCustomer] = useState<string | null>(null);
+  const [stockTab, setStockTab] = useState<"products" | "services">("products");
+  const [financeTab, setFinanceTab] = useState<"result" | "in" | "out">("result");
   const [notice, setNotice] = useState<{
     message: string;
     error?: boolean;
@@ -193,6 +240,7 @@ export default function Workspace({
     to: string;
     movements: Movement[];
     expenses: Expense[];
+    bills: Bill[];
   } | null>(null);
   const [failedRange, setFailedRange] = useState<string | null>(null);
   const historyReady =
@@ -206,6 +254,7 @@ export default function Workspace({
             ...store,
             movements: mergeRecords(history.movements, store.movements),
             expenses: mergeRecords(history.expenses, store.expenses),
+            bills: [...new Map([...history.bills, ...store.bills].map((b) => [b.id, b])).values()],
           },
     [store, history, inWindow],
   );
@@ -228,6 +277,7 @@ export default function Workspace({
           to: need.to,
           movements: data.movements,
           expenses: data.expenses,
+          bills: data.bills ?? [],
         });
       })
       .catch((e) => {
@@ -243,7 +293,10 @@ export default function Workspace({
     [view, previous.from, previous.to],
   );
   const [amountDialog, setAmountDialog] = useState<"goal" | "recharge" | null>(null);
-  const products = store.products.filter((p) => p.active);
+  // Serviços não têm estoque: ficam em uma lista própria.
+  const products = store.products.filter((p) => p.active && !p.service);
+  const services = store.products.filter((p) => p.active && p.service);
+  const lateBills = store.bills.filter((b) => b.status === "open" && b.dueDate < calendarToday);
   const low = products.filter((p) => p.stock <= p.minimum);
   // Clientes a contatar: vencidos ou vencendo dentro da janela de aviso.
   const dueSoon = store.validities.filter(
@@ -251,56 +304,16 @@ export default function Workspace({
   );
   const reminderAlerts = store.reminders.filter((r) => reminderNeedsAttention(r, calendarToday));
   const calendarAlerts = dueSoon.length + reminderAlerts.length;
-  const quotationNeedle = quotationQuery.trim().toLocaleLowerCase("pt-BR");
-  const quotations = store.quotations
-    .filter((q) => `${q.client} ${String(q.number).padStart(4, "0")}/${q.date.slice(0, 4)}`.toLocaleLowerCase("pt-BR").includes(quotationNeedle))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number);
-  // Com a janela de dados, os orçamentos de todos os períodos vêm do banco, 10
-  // por página. Enquanto a próxima página chega, a anterior continua na tela.
-  const [remoteQuotations, setRemoteQuotations] = useState<{
-    key: string;
-    total: number;
-    items: Quotation[];
-  } | null>(null);
-  const quotationKey = `${quotationNeedle}|${tablePage}|${store.version}`;
-  useEffect(() => {
-    if (!windowed || page !== "quotations") return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      fetch(
-        `/api/store?quotations=1&q=${encodeURIComponent(quotationNeedle)}&page=${tablePage}`,
-        { cache: "no-store", signal: controller.signal },
-      )
-        .then(async (res) => {
-          const data = await res.json();
-          if (!res.ok) {
-            if (data.suspended) window.location.assign("/app");
-            throw new Error(data.error);
-          }
-          setRemoteQuotations({ key: quotationKey, total: data.total, items: data.items });
-        })
-        .catch((e) => {
-          if (controller.signal.aborted) return;
-          setNotice({ error: true, message: problem(e) });
-        });
-    }, 250);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [windowed, page, quotationNeedle, tablePage, quotationKey]);
-  const quotationsLoading =
-    windowed && remoteQuotations?.key !== quotationKey;
-  const quotationRows = windowed
-    ? (remoteQuotations?.items ?? [])
-    : quotations.slice(tablePage * 10, tablePage * 10 + 10);
-  const quotationTotal = windowed
-    ? (remoteQuotations?.total ?? 0)
-    : quotations.length;
   const quotationCount = store.counts?.quotations ?? store.quotations.length;
+  const openQuotes =
+    store.counts?.openQuotations ??
+    (store.legacy
+      ? quotationCount
+      : store.quotations.filter((q) => q.status === "open" || q.status === "approved").length);
+  const openOrders = store.orders.filter((o) => o.status !== "done" && o.status !== "cancelled").length;
   const stockUnits = products.reduce((a, p) => a + p.stock, 0);
   const stockValue = products.reduce((a, p) => a + p.stock * p.cost, 0);
-  const filteredProducts = products.filter(
+  const filteredProducts = (stockTab === "services" ? services : products).filter(
     (p) =>
       `${p.name} ${p.sku} ${p.type} ${p.capacity}`
         .toLocaleLowerCase("pt-BR")
@@ -313,54 +326,71 @@ export default function Workspace({
       (m) =>
         m.date >= from &&
         m.date <= to &&
-        (movementKind === "all" || m.kind === movementKind),
+        (movementKind === "all" ||
+          m.kind === movementKind ||
+          (movementKind === "adjustment" && (m.kind === "loss" || m.kind === "gain"))),
     )
     .reverse();
   function go(next: Page) {
     setPage(next);
     setTablePage(0);
-    if (next === "quotations") setQuotationQuery("");
+    if (next === "customers") setCustomer(null);
+    if (next === "stock") setStockTab("products");
     setMobileMenu(false);
+  }
+  function openCustomer(id: string) {
+    setDialog(null);
+    go("customers");
+    setCustomer(id);
   }
   function openCalendarAlerts() {
     setCalendarView((value) => value + 1);
     go("validity");
   }
-  function open(mode: FormMode, product?: Product, validity?: Validity) {
-    if (busy.current) return;
-    setForm({ mode, product, validity });
+  function open(next: Dialog) {
+    if (!busy.current) setDialog(next);
   }
   function startStep(step: Step) {
     if (step === "company") go("settings");
     else if (step === "goal") setAmountDialog("goal");
-    else open(step);
+    else open({ type: step });
   }
-  async function downloadQuotation(quotation: Quotation) {
+  async function downloadPdf(create: () => Promise<void>, failure: string) {
     if (pdfLock.current) return;
     pdfLock.current = true;
     setPdfBusy(true);
     try {
-      const { downloadQuotationPdf } = await import("@/lib/quotation-pdf");
-      await downloadQuotationPdf(quotation, demo);
+      await create();
     } catch {
-      setNotice({ error: true, message: "A venda está salva, mas não foi possível baixar o PDF. Use Baixar orçamento PDF para tentar novamente." });
+      setNotice({ error: true, message: failure });
     } finally {
       pdfLock.current = false;
       setPdfBusy(false);
     }
   }
-  async function save(command: Command, requestId: string) {
+  const downloadQuotation = (quotation: Quotation) =>
+    downloadPdf(async () => {
+      const { downloadQuotationPdf } = await import("@/lib/quotation-pdf");
+      await downloadQuotationPdf(quotation, demo);
+    }, "O registro está salvo, mas não foi possível baixar o PDF. Tente de novo em Orçamentos.");
+  const downloadOrder = (order: Order) =>
+    downloadPdf(async () => {
+      const { downloadOrderPdf } = await import("@/lib/order-pdf");
+      await downloadOrderPdf(order, demo);
+    }, "A ordem está salva, mas não foi possível baixar o PDF. Abra a ordem e tente de novo.");
+  async function save(command: Command, requestId: string): Promise<Saved> {
     if (busy.current) throw new Error("Aguarde a operação em andamento.");
     const before = store;
     let recovery: Store | undefined;
-    const optimistic = applyCommand(before, command, user, requestId);
-    let confirmed = optimistic;
-    // itape_apply devolve o orçamento desta venda à parte: a janela de dados
-    // não traz a lista de orçamentos.
-    let created: Quotation | null = null;
+    checkCommand(command);
+    let confirmed =
+      demo || INSTANT.has(command.kind) ? applyCommand(before, command, user, requestId) : before;
+    // itape_apply devolve à parte o orçamento e a ordem desta operação: a
+    // janela de dados não traz todos.
+    let saved: Saved = { quotation: null, order: null };
     busy.current = true;
     setSaving(true);
-    setStore(optimistic);
+    setStore(confirmed);
     try {
       if (!demo) {
         const response = await fetch("/api/store", {
@@ -381,7 +411,7 @@ export default function Workspace({
         }
         receive(result);
         confirmed = withDefaults(result);
-        created = result.quotation ?? null;
+        saved = { quotation: result.quotation ?? null, order: result.order ?? null };
         // Uma venda com data antiga muda o período antigo carregado.
         setHistory(null);
         setFailedRange(null);
@@ -417,16 +447,33 @@ export default function Workspace({
       busy.current = false;
       setSaving(false);
     }
-    if (command.kind === "sale" || (command.kind === "batch" && command.operation === "sale")) {
-      const quotation = created ?? confirmed.quotations.find((q) => q.id === requestId);
+    if (demo) {
+      const target =
+        "quotationId" in command ? command.quotationId : "id" in command && command.id ? command.id : requestId;
+      const order = confirmed.orders.find(
+        (o) => o.id === ("orderId" in command ? command.orderId : target),
+      );
+      saved = {
+        order: order ?? null,
+        quotation:
+          confirmed.quotations.find(
+            (q) => q.id === (command.kind === "order_finish" ? order?.quotationId : target),
+          ) ?? null,
+      };
+    }
+    const selling = command.kind === "sale" || (command.kind === "batch" && command.operation === "sale");
+    if (selling || command.kind === "quote_sell" || command.kind === "order_finish") {
+      const quotation = saved.quotation ?? confirmed.quotations.find((q) => q.id === requestId);
       if (quotation) {
         setLastQuotation(quotation);
-        go("quotations");
-        await downloadQuotation(quotation);
-      } else {
+        if (selling) {
+          go("quotations");
+          await downloadQuotation(quotation);
+        }
+      } else if (selling)
         setNotice({ error: true, message: "Venda salva. O banco precisa da atualização database/upgrade.sql para disponibilizar o orçamento em PDF." });
-      }
     }
+    return saved;
   }
   async function refresh() {
     if (busy.current || demo) return;
@@ -444,7 +491,6 @@ export default function Workspace({
       receive(data);
       setHistory(null);
       setFailedRange(null);
-      setRemoteQuotations(null);
       setSynced(
         new Date().toLocaleTimeString("pt-BR", {
           hour: "2-digit",
@@ -461,13 +507,29 @@ export default function Workspace({
   const [exporting, setExporting] = useState<string | null>(null);
   // Cópia de tudo. Com a janela de dados, o histórico vem mês a mês (três por
   // vez), para nenhuma resposta passar do limite da hospedagem.
+  async function exportList<K extends "customers" | "units">(list: K): Promise<Store[K]> {
+    const all: unknown[] = [];
+    for (let page = 0, total = 1; all.length < total; page++) {
+      const res = await fetch(`/api/store?list=${list}&filter=every&size=500&page=${page}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(30000),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      all.push(...body.items);
+      total = body.items.length ? body.total : 0;
+    }
+    return all as Store[K];
+  }
   async function exportData() {
     if (exporting) return;
     let data: Store = store;
     if (windowed) {
       const first = store.counts?.firstDate;
       const chunks = first ? monthChunks(first, calendarToday) : [];
-      const parts: Partial<Pick<Store, "movements" | "expenses" | "quotations" | "validities" | "reminders">>[] = [];
+      const parts: Partial<Pick<Store, "movements" | "expenses" | "quotations" | "validities" | "reminders" | "bills" | "orders">>[] = [];
+      let customers = store.customers;
+      let clientUnits = store.units;
       setExporting(`0/${chunks.length}`);
       try {
         for (let i = 0; i < chunks.length; i += 3) {
@@ -484,6 +546,10 @@ export default function Workspace({
           );
           parts.push(...batch);
           setExporting(`${parts.length}/${chunks.length}`);
+        }
+        if (!store.legacy) {
+          customers = await exportList("customers");
+          clientUnits = await exportList("units");
         }
       } catch (e) {
         setExporting(null);
@@ -502,6 +568,11 @@ export default function Workspace({
         validities: parts.flatMap((p) => p.validities ?? []),
         // Lembretes com data futura só existem na janela.
         reminders: mergeRecords(parts.flatMap((p) => p.reminders ?? []), store.reminders),
+        customers,
+        units: clientUnits,
+        orders: parts.flatMap((p) => p.orders ?? []),
+        // Parcelas a vencer só existem na janela.
+        bills: [...new Map([...parts.flatMap((p) => p.bills ?? []), ...store.bills].map((b) => [b.id, b])).values()],
       };
     }
     download(
@@ -599,15 +670,25 @@ export default function Workspace({
                     <div className="row-actions">
                       <button
                         className="icon-button"
-                        onClick={() => open("purchase", p)}
+                        onClick={() => open({ type: "purchase", product: p })}
                         aria-label={`Adicionar estoque ${p.sku}`}
                         title="Entrada de estoque"
                       >
                         <Plus size={16} />
                       </button>
+                      {!store.legacy && (
+                        <button
+                          className="icon-button"
+                          onClick={() => open({ type: "adjust", product: p })}
+                          aria-label={`Ajustar estoque ${p.sku}`}
+                          title="Ajustar estoque"
+                        >
+                          <SlidersHorizontal size={15} />
+                        </button>
+                      )}
                       <button
                         className="icon-button"
-                        onClick={() => open("product", p)}
+                        onClick={() => open({ type: "product", product: p })}
                         aria-label={`Editar ${p.sku}`}
                         title="Editar produto"
                       >
@@ -616,7 +697,7 @@ export default function Workspace({
                       {p.stock === 0 && (
                         <button
                           className="icon-button"
-                          onClick={() => open("archive", p)}
+                          onClick={() => open({ type: "archive", product: p })}
                           aria-label={`Arquivar ${p.sku}`}
                         >
                           <Archive size={15} />
@@ -640,14 +721,127 @@ export default function Workspace({
         }
       >
         {!products.length && (
-          <button onClick={() => open("product")}>
+          <button onClick={() => open({ type: "product" })}>
             <Plus size={16} />
             Cadastrar produto
           </button>
         )}
       </Empty>
     );
+  const serviceTable = (items: Product[]) =>
+    items.length ? (
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Serviço</th>
+              <th>Custo</th>
+              <th>Preço</th>
+              <th>Margem</th>
+              <th>Próximo aviso</th>
+              <th>
+                <span className="sr-only">Ações</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <strong>
+                    {p.name} <span className="capacity">{p.capacity}</span>
+                  </strong>
+                  <small className="muted block">
+                    {p.sku} · {p.type}
+                  </small>
+                </td>
+                <td>{money(p.cost)}</td>
+                <td className="strong">{money(p.price)}</td>
+                <td>{money(p.price - p.cost - Math.round((p.price * p.tax) / 100))}</td>
+                <td>{p.validityMonths ? `${p.validityMonths} meses depois` : "Não agenda"}</td>
+                <td>
+                  <div className="row-actions">
+                    <button
+                      className="icon-button"
+                      onClick={() => open({ type: "product", product: p })}
+                      aria-label={`Editar ${p.sku}`}
+                      title="Editar serviço"
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      className="icon-button"
+                      onClick={() => open({ type: "archive", product: p })}
+                      aria-label={`Arquivar ${p.sku}`}
+                      title="Arquivar serviço"
+                    >
+                      <Archive size={15} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <Empty
+        title={query ? "Nenhum serviço encontrado" : "Nenhum serviço cadastrado"}
+        description={
+          query
+            ? "Tente outro nome ou código."
+            : "Cadastre recargas, manutenções e testes hidrostáticos para vender sem mexer no estoque."
+        }
+      >
+        {!query && (
+          <button onClick={() => open({ type: "product", service: true })}>
+            <Plus size={16} /> Cadastrar serviço
+          </button>
+        )}
+      </Empty>
+    );
+  // Ações do topo de cada página: a principal por último.
+  const actions: Partial<Record<Page, [string, Dialog][]>> = store.legacy
+    ? {
+        stock: [["Entrada de estoque", { type: "purchase" }], ["Novo produto", { type: "product" }]],
+        finance: [["Nova despesa", { type: "expense" }]],
+        validity: ready ? [["Registrar validade", { type: "validity" }]] : [],
+        overview: [["Nova venda", { type: "sale" }]],
+        movements: [["Nova venda", { type: "sale" }]],
+        reports: [["Nova venda", { type: "sale" }]],
+        quotations: [["Nova venda", { type: "sale" }]],
+      }
+    : {
+        overview: [["Novo orçamento", { type: "quote" }], ["Nova venda", { type: "sale" }]],
+        customers: customer ? [] : [["Novo cliente", { type: "customer" }]],
+        orders: [["Nova ordem", { type: "order" }]],
+        stock:
+          stockTab === "services"
+            ? [["Novo serviço", { type: "product", service: true }]]
+            : [["Entrada de estoque", { type: "purchase" }], ["Novo produto", { type: "product" }]],
+        movements: [["Entrada de estoque", { type: "purchase" }], ["Nova venda", { type: "sale" }]],
+        validity: [["Registrar validade", { type: "validity" }]],
+        finance: [["Nova conta a receber", { type: "receivable" }], ["Nova despesa", { type: "expense" }]],
+        reports: [["Nova venda", { type: "sale" }]],
+        quotations: [["Nova venda", { type: "sale" }], ["Novo orçamento", { type: "quote" }]],
+      };
   return (
+    <ShopProvider
+      value={{
+        store,
+        demo,
+        now: calendarToday,
+        busy: saving,
+        save,
+        open,
+        close: () => setDialog(null),
+        openCustomer,
+        downloadQuotation,
+        downloadOrder,
+        pdfBusy,
+        fail: (e) => setNotice({ error: true, message: problem(e) }),
+      }}
+    >
     <div className="workspace">
       <a className="skip-link" href="#content">
         Pular para o conteúdo
@@ -692,8 +886,20 @@ export default function Workspace({
                 {n.id === "stock" && (
                   <span className="nav-count">{products.length}</span>
                 )}
-                {n.id === "quotations" && (
-                  <span className="nav-count">{quotationCount}</span>
+                {n.id === "quotations" && openQuotes > 0 && (
+                  <span className="nav-count" title={store.legacy ? "Emitidos" : "Em aberto"}>
+                    {openQuotes}
+                  </span>
+                )}
+                {n.id === "orders" && openOrders > 0 && (
+                  <span className="nav-count" title="Em andamento">
+                    {openOrders}
+                  </span>
+                )}
+                {n.id === "finance" && lateBills.length > 0 && (
+                  <span className="nav-count alert" aria-label={`${lateBills.length} contas vencidas`}>
+                    {lateBills.length}
+                  </span>
                 )}
                 {n.id === "validity" && calendarAlerts > 0 && (
                   <span
@@ -809,9 +1015,18 @@ export default function Workspace({
           key={page}
           aria-busy={loadingPeriod || undefined}
         >
-          {!demo && (
+          {trialEndsAt && page !== "settings" && (
+            <TrialNotice
+              trialEndsAt={trialEndsAt}
+              monthlyFee={subscription.monthlyFee}
+              now={calendarToday}
+              onSubscribe={() => go("settings")}
+            />
+          )}
+          {!demo && !trialEndsAt && (
             <BillingNotice
               paidUntil={subscription.paidUntil}
+              blocksOn={subscription.blocksOn ?? null}
               monthlyFee={subscription.monthlyFee}
               now={calendarToday}
               support={support}
@@ -820,7 +1035,7 @@ export default function Workspace({
           )}
           {lastQuotation && (
             <section className="sale-pdf-notice" aria-label="Orçamento da venda registrada">
-              <div><strong>Venda registrada · {lastQuotation.client}</strong><p>Orçamento {String(lastQuotation.number).padStart(4, "0")}/{lastQuotation.date.slice(0, 4)} salvo na aba Orçamentos.</p></div>
+              <div><strong>Venda registrada · {lastQuotation.client}</strong><p>Orçamento {documentNumber(lastQuotation.number, lastQuotation.date)} salvo na aba Orçamentos.</p></div>
               {page !== "quotations" && <button onClick={() => go("quotations")}><FileText size={16} /> Ver orçamentos</button>}
               <button disabled={pdfBusy} onClick={() => downloadQuotation(lastQuotation)}><Download size={16} /> {pdfBusy ? "Gerando PDF…" : "Baixar orçamento PDF"}</button>
               <button className="icon-button" aria-label="Fechar orçamento da última venda" onClick={() => setLastQuotation(null)}><X size={16} /></button>
@@ -857,42 +1072,17 @@ export default function Workspace({
               <p>{subtitles[page]}</p>
             </div>
             <div className="heading-actions">
-              {page === "stock" && (
+              {(actions[page] ?? []).map(([label, next], i, all) => (
                 <button
-                  className="secondary"
-                  onClick={() => open("purchase")}
-                  disabled={saving}
-                >
-                  <Plus size={16} />
-                  Entrada de estoque
-                </button>
-              )}
-              {page !== "settings" && (page !== "validity" || ready) && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    open(
-                      page === "stock"
-                        ? "product"
-                        : page === "finance"
-                          ? "expense"
-                          : page === "validity"
-                            ? "validity"
-                            : "sale",
-                    )
-                  }
+                  key={label}
+                  className={i === all.length - 1 ? "primary" : "secondary"}
+                  onClick={() => open(next)}
                   disabled={saving}
                 >
                   <Plus size={17} />
-                  {page === "stock"
-                    ? "Novo produto"
-                    : page === "finance"
-                      ? "Nova despesa"
-                      : page === "validity"
-                        ? "Registrar validade"
-                        : "Nova venda"}
+                  {label}
                 </button>
-              )}
+              ))}
             </div>
           </div>
           {page === "overview" && (
@@ -903,7 +1093,7 @@ export default function Workspace({
               onStep={startStep}
             />
           )}
-          {page !== "stock" && page !== "settings" && page !== "validity" && page !== "quotations" && (
+          {["overview", "movements", "finance", "reports"].includes(page) && (
             <div className="period-bar">
               <div className="segmented" data-active={period}>
                 {/* Indicador que desliza entre as opções em vez de piscar. */}
@@ -973,8 +1163,25 @@ export default function Workspace({
               )}
             </div>
           )}
+          {page === "finance" && !store.legacy && (
+            <div className="page-tabs">
+              <Tabs
+                tabs={[
+                  ["result", "Resultado"],
+                  ["in", "A receber"],
+                  ["out", "A pagar"],
+                ]}
+                value={financeTab}
+                onChange={setFinanceTab}
+                label="Parte do financeiro"
+              />
+            </div>
+          )}
+          {page === "finance" && financeTab !== "result" && (
+            <BillsPanel key={financeTab} direction={financeTab} bills={view.bills} from={from} to={to} />
+          )}
           {(page === "overview" ||
-            page === "finance" ||
+            (page === "finance" && financeTab === "result") ||
             page === "reports") && (
             <section className="metrics" aria-label="Indicadores do período">
               <Metric
@@ -982,7 +1189,7 @@ export default function Workspace({
                 title="Custos e despesas"
                 value={
                   <CountUp
-                    value={stats.cogs + stats.expenses + stats.taxes}
+                    value={stats.cogs + stats.expenses + stats.taxes + stats.losses}
                     format={money}
                   />
                 }
@@ -991,8 +1198,8 @@ export default function Workspace({
                 color="orange"
                 trend={
                   <TrendLine
-                    current={stats.cogs + stats.expenses + stats.taxes}
-                    previous={before.cogs + before.expenses + before.taxes}
+                    current={stats.cogs + stats.expenses + stats.taxes + stats.losses}
+                    previous={before.cogs + before.expenses + before.taxes + before.losses}
                     label={previous.label}
                     upIsGood={false}
                   />
@@ -1002,7 +1209,7 @@ export default function Workspace({
                 index={2}
                 title="Receita de vendas"
                 value={<CountUp value={stats.revenue} format={money} />}
-                detail={`${stats.sales.length} vendas no período`}
+                detail={`${stats.salesCount} ${stats.salesCount === 1 ? "venda" : "vendas"} no período`}
                 icon={CircleDollarSign}
                 color="red"
                 trend={
@@ -1020,8 +1227,9 @@ export default function Workspace({
                 value={<CountUp value={stats.profit} format={money} />}
                 detail={`${stats.revenue ? ((stats.profit / stats.revenue) * 100).toFixed(1).replace(".", ",") : "0"}% de margem no período`}
                 icon={TrendingUp}
-                color="green"
+                color={stats.profit < 0 ? "red" : "green"}
                 highlight
+                negative={stats.profit < 0}
                 trend={
                   <TrendLine
                     current={stats.profit}
@@ -1104,7 +1312,7 @@ export default function Workspace({
                   {low.length ? (
                     <div className="attention-list">
                       {low.slice(0, 3).map((p) => (
-                        <button key={p.id} onClick={() => open("purchase", p)}>
+                        <button key={p.id} onClick={() => open({ type: "purchase", product: p })}>
                           <Extinguisher type={p.type} />
                           <span>
                             <strong>{p.name}</strong>
@@ -1172,13 +1380,21 @@ export default function Workspace({
                     conectados.
                   </p>
                 </div>
-                <button onClick={() => open("sale")}>
+                <button onClick={() => open({ type: "sale" })}>
                   Registrar uma venda <ArrowRight size={16} />
                 </button>
               </section>
               </Reveal>
             </>
           )}
+          {store.legacy && (page === "customers" || page === "orders") && (
+            <ValidityUpgradeNotice what="O cadastro de clientes e as ordens de serviço precisam" />
+          )}
+          {!store.legacy && page === "customers" && (
+            <CustomersPage key={customer} selected={customer} onSelect={setCustomer} />
+          )}
+          {!store.legacy && page === "orders" && <OrdersPage />}
+          {page === "quotations" && <QuotesPage total={quotationCount} />}
           {page === "validity" && !ready && <ValidityUpgradeNotice />}
           {page === "validity" && ready && (
             <ValidityPage
@@ -1186,13 +1402,13 @@ export default function Workspace({
               validities={store.validities}
               reminders={store.reminders}
               remindersReady={remindersReady}
-              onSaveReminder={save}
+              onSaveReminder={async (command, id) => void (await save(command, id))}
               now={calendarToday}
               demo={demo}
               busy={saving}
-              onCreate={() => open("validity")}
-              onRenew={(v) => open("renew", undefined, v)}
-              onDismiss={(v) => open("dismiss", undefined, v)}
+              onCreate={() => open({ type: "validity" })}
+              onRenew={(validity) => open({ type: "renew", validity })}
+              onDismiss={(validity) => open({ type: "dismiss", validity })}
               forecast={
                 <RechargeForecast
                   validities={store.validities}
@@ -1237,11 +1453,26 @@ export default function Workspace({
                 </div>
               </section>
               <section className="panel">
+                {!store.legacy && (
+                  <Tabs
+                    tabs={[
+                      ["products", `Produtos (${products.length})`],
+                      ["services", `Serviços (${services.length})`],
+                    ]}
+                    value={stockTab}
+                    onChange={(next) => {
+                      setStockTab(next);
+                      setFilter("all");
+                      setTablePage(0);
+                    }}
+                    label="Produtos ou serviços"
+                  />
+                )}
                 <div className="stock-toolbar">
                   <div className="search-field">
                     <Search size={17} />
                     <input
-                      aria-label="Buscar produto"
+                      aria-label={stockTab === "services" ? "Buscar serviço" : "Buscar produto"}
                       placeholder="Buscar por nome, código ou tipo…"
                       value={query}
                       onChange={(e) => {
@@ -1258,19 +1489,21 @@ export default function Workspace({
                       setTablePage(0);
                     }}
                   >
-                    <option value="all">Todos os produtos</option>
-                    <option value="low">Estoque baixo</option>
-                    {Array.from(new Set(products.map((p) => p.type))).map(
+                    <option value="all">
+                      {stockTab === "services" ? "Todos os serviços" : "Todos os produtos"}
+                    </option>
+                    {stockTab === "products" && <option value="low">Estoque baixo</option>}
+                    {Array.from(new Set((stockTab === "services" ? services : products).map((p) => p.type))).map(
                       (type) => (
                         <option key={type}>{type}</option>
                       ),
                     )}
                   </select>
                   <span className="muted">
-                    {filteredProducts.length} produtos
+                    {filteredProducts.length} {stockTab === "services" ? "serviços" : "produtos"}
                   </span>
                 </div>
-                {productTable(
+                {(stockTab === "services" ? serviceTable : productTable)(
                   filteredProducts.slice(tablePage * 10, tablePage * 10 + 10),
                 )}
                 <Pagination
@@ -1285,107 +1518,28 @@ export default function Workspace({
               </div>
             </>
           )}
-          {page === "quotations" && (
-            <section className="panel">
-              <PanelHeading
-                title="Orçamentos salvos"
-                subtitle={`${quotationCount} ${quotationCount === 1 ? "orçamento disponível" : "orçamentos disponíveis"} · todos os períodos`}
-                extra={!demo && (
-                  <button className="refresh-button" disabled={saving || refreshing} onClick={refresh}>
-                    <RefreshCw size={14} className={refreshing ? "spin" : ""} /> Atualizar
-                  </button>
-                )}
-              />
-              <div className="stock-toolbar">
-                <div className="search-field">
-                  <Search size={16} />
-                  <input
-                    aria-label="Buscar orçamento por cliente ou número"
-                    placeholder="Buscar cliente ou número do orçamento…"
-                    value={quotationQuery}
-                    onChange={(event) => { setQuotationQuery(event.target.value); setTablePage(0); }}
-                  />
-                </div>
-              </div>
-              {quotationRows.length ? (
-                <div className="table-scroll" aria-busy={quotationsLoading || undefined}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Orçamento</th>
-                        <th>Cliente</th>
-                        <th>Data da venda</th>
-                        <th>Itens</th>
-                        <th>Total</th>
-                        <th>Documento</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {quotationRows.map((quotation) => (
-                        <tr key={quotation.id}>
-                          <td className="strong">{String(quotation.number).padStart(4, "0")}/{quotation.date.slice(0, 4)}</td>
-                          <td className="strong">{quotation.client}</td>
-                          <td>{displayDate(quotation.date)}</td>
-                          <td>{quotation.items.length} {quotation.items.length === 1 ? "item" : "itens"}</td>
-                          <td className="strong">{money(quotation.items.reduce((total, item) => total + item.quantity * item.unitPrice, 0))}</td>
-                          <td>
-                            <button
-                              className="text-button"
-                              disabled={pdfBusy || saving}
-                              onClick={() => downloadQuotation(quotation)}
-                              aria-label={`Baixar PDF do orçamento ${String(quotation.number).padStart(4, "0")}/${quotation.date.slice(0, 4)} de ${quotation.client}`}
-                            >
-                              <Download size={15} /> Baixar PDF
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : quotationsLoading ? (
-                <p className="loading-line" role="status">Carregando orçamentos…</p>
-              ) : (
-                <Empty
-                  title={quotationNeedle ? "Nenhum orçamento encontrado" : "Nenhum orçamento salvo ainda"}
-                  description={quotationNeedle ? "Tente outro cliente ou número de orçamento." : "Ao registrar uma venda, o orçamento fica salvo aqui para você baixar o PDF quando precisar."}
-                >
-                  {!quotationNeedle && <button onClick={() => open("sale")} disabled={saving}><Plus size={16} /> Registrar venda</button>}
-                </Empty>
-              )}
-              <Pagination count={quotationTotal} page={tablePage} setPage={setTablePage} />
-            </section>
-          )}
           {page === "movements" && (
             <section className="panel">
               <PanelHeading
                 title="Histórico de movimentações"
                 subtitle={`${movements.length} registros no período selecionado`}
-                extra={
-                  <button onClick={() => open("purchase")}>
-                    <Plus size={16} />
-                    Entrada de estoque
-                  </button>
-                }
               />
-              <div className="table-tabs">
-                {[
+              <Tabs
+                tabs={[
                   ["all", "Todas"],
                   ["sale", "Vendas"],
                   ["purchase", "Entradas"],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    className={movementKind === value ? "active" : ""}
-                    onClick={() => {
-                      setMovementKind(value);
-                      setTablePage(0);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                  ...(store.legacy
+                    ? []
+                    : ([["return", "Devoluções"], ["adjustment", "Ajustes"]] as const)),
+                ]}
+                value={movementKind}
+                label="Filtrar movimentações"
+                onChange={(value) => {
+                  setMovementKind(value);
+                  setTablePage(0);
+                }}
+              />
               {movements.length ? (
                 <div className="table-scroll">
                   <table>
@@ -1397,30 +1551,49 @@ export default function Workspace({
                         <th>Data</th>
                         <th>Quantidade</th>
                         <th>Total</th>
+                        {!store.legacy && (
+                          <th>
+                            <span className="sr-only">Ações</span>
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
                       {movements
                         .slice(tablePage * 10, tablePage * 10 + 10)
                         .map((m) => (
-                          <tr key={m.id}>
+                          <tr key={m.id} className={m.cancelledAt ? "cancelled" : ""}>
                             <td>
                               <span className={`movement-label ${m.kind}`}>
-                                {m.kind === "sale" ? (
+                                {m.kind === "sale" || m.kind === "loss" ? (
                                   <ArrowUpRight size={16} />
                                 ) : (
                                   <ArrowDownLeft size={16} />
                                 )}
-                                {m.kind === "sale" ? "Venda" : "Entrada"}
+                                {MOVEMENTS[m.kind]}
                               </span>
                             </td>
                             <td className="strong">{m.productName}</td>
-                            <td>{m.party}</td>
+                            <td>
+                              {m.party}
+                              {m.cancelledAt && <span className="badge off">Cancelada</span>}
+                            </td>
                             <td>{displayDate(m.date)}</td>
                             <td>{m.quantity} un.</td>
                             <td className="strong">
-                              {money(m.quantity * m.unitPrice)}
+                              {money(m.quantity * (m.kind === "loss" || m.kind === "gain" ? m.unitCost : m.unitPrice))}
                             </td>
+                            {!store.legacy && (
+                              <td>
+                                <button
+                                  className="text-button"
+                                  onClick={() => open({ type: "operation", operation: operationOf(m) })}
+                                  aria-label={`Abrir ${MOVEMENTS[m.kind].toLowerCase()} de ${m.productName}, ${displayDate(m.date)}`}
+                                >
+                                  Abrir
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         ))}
                     </tbody>
@@ -1438,7 +1611,7 @@ export default function Workspace({
               />
             </section>
           )}
-          {page === "finance" && (
+          {page === "finance" && financeTab === "result" && (
             <>
               <div className="finance-grid">
                 <section className="panel">
@@ -1463,6 +1636,9 @@ export default function Workspace({
                       label="Despesas operacionais"
                       value={-stats.expenses}
                     />
+                    {stats.losses !== 0 && (
+                      <Statement label="Perdas de estoque" value={-stats.losses} />
+                    )}
                     <Statement
                       label="Resultado estimado"
                       value={stats.profit}
@@ -1472,28 +1648,18 @@ export default function Workspace({
                 </section>
                 <section className="panel">
                   <PanelHeading
-                    title="Entradas e saídas estimadas"
-                    subtitle="Considerando pagamentos à vista"
+                    title="Dinheiro que entrou e saiu"
+                    subtitle={store.legacy ? "Considerando pagamentos à vista" : "Só o que já foi recebido ou pago no período"}
                   />
                   <div className="statement">
-                    <Statement label="Vendas" value={stats.revenue} />
-                    <Statement
-                      label="Compras de estoque"
-                      value={-stats.purchases}
-                    />
-                    <Statement
-                      label="Impostos e despesas"
-                      value={-stats.taxes - stats.expenses}
-                    />
-                    <Statement
-                      label="Saldo operacional estimado"
-                      value={stats.cash}
-                      total
-                    />
+                    <Statement label="Recebido" value={stats.received} />
+                    <Statement label="Pago" value={-stats.paid} />
+                    <Statement label="Saldo do período" value={stats.cash} total />
                   </div>
                   <p className="panel-note">
-                    Não representa saldo bancário. Compras entram no resultado
-                    conforme os produtos são vendidos.
+                    {store.legacy
+                      ? "Não representa saldo bancário. Compras entram no resultado conforme os produtos são vendidos."
+                      : "Difere do resultado porque vendas a prazo só entram aqui quando o cliente paga, e as compras de estoque contam no dia do pagamento. Não é o saldo do banco."}
                   </p>
                 </section>
               </div>
@@ -1504,7 +1670,7 @@ export default function Workspace({
                   extra={
                     <button
                       className="text-button"
-                      onClick={() => open("expense")}
+                      onClick={() => open({ type: "expense" })}
                     >
                       <Plus size={16} />
                       Nova despesa
@@ -1520,6 +1686,11 @@ export default function Workspace({
                           <th>Descrição</th>
                           <th>Data</th>
                           <th>Valor</th>
+                          {!store.legacy && (
+                            <th>
+                              <span className="sr-only">Ações</span>
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
@@ -1528,10 +1699,28 @@ export default function Workspace({
                           .slice()
                           .reverse()
                           .map((e) => (
-                            <tr key={e.id}>
-                              <td className="strong">{e.description}</td>
+                            <tr key={e.id} className={e.cancelledAt ? "cancelled" : ""}>
+                              <td className="strong">
+                                {e.description}
+                                {e.cancelledAt && <span className="badge off">Cancelada</span>}
+                              </td>
                               <td>{displayDate(e.date)}</td>
                               <td>{money(e.amount)}</td>
+                              {!store.legacy && (
+                                <td>
+                                  {!e.cancelledAt && (
+                                    <button
+                                      className="text-button"
+                                      onClick={() =>
+                                        open({ type: "cancel", operation: e.id, what: `a despesa ${e.description}, de ${money(e.amount)}` })
+                                      }
+                                      aria-label={`Cancelar despesa ${e.description}`}
+                                    >
+                                      Cancelar
+                                    </button>
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           ))}
                       </tbody>
@@ -1573,8 +1762,9 @@ export default function Workspace({
                     <small>un.</small>
                   </strong>
                   <small>
-                    em {stats.sales.length}{" "}
-                    {stats.sales.length === 1 ? "venda" : "vendas"}
+                    em {stats.salesCount}{" "}
+                    {stats.salesCount === 1 ? "venda" : "vendas"}
+                    {stats.servicesSold > 0 && ` · mais ${stats.servicesSold} ${stats.servicesSold === 1 ? "serviço" : "serviços"}`}
                   </small>
                 </div>
                 <div>
@@ -1584,26 +1774,26 @@ export default function Workspace({
                     <small>un.</small>
                   </strong>
                   <small>
-                    em {stats.restocks.length}{" "}
-                    {stats.restocks.length === 1 ? "entrada" : "entradas"}
+                    em {stats.purchasesCount}{" "}
+                    {stats.purchasesCount === 1 ? "entrada" : "entradas"}
                   </small>
                 </div>
                 <div>
                   <span>Variação do estoque</span>
                   <strong
                     className={
-                      stats.unitsBought - stats.unitsSold < 0
+                      stats.stockChange < 0
                         ? "negative"
                         : "positive"
                     }
                   >
                     <CountUp
-                      value={stats.unitsBought - stats.unitsSold}
+                      value={stats.stockChange}
                       format={signed}
                     />
                     <small>un.</small>
                   </strong>
-                  <small>compradas menos vendidas</small>
+                  <small>compras, vendas, devoluções e ajustes</small>
                 </div>
               </div>
               <Chart store={view} from={from} to={to} />
@@ -1615,6 +1805,9 @@ export default function Workspace({
                 />
                 <Statement label="Impostos estimados" value={-stats.taxes} />
                 <Statement label="Despesas" value={-stats.expenses} />
+                {stats.losses !== 0 && (
+                  <Statement label="Perdas de estoque" value={-stats.losses} />
+                )}
                 <Statement
                   label="Resultado estimado"
                   value={stats.profit}
@@ -1625,7 +1818,7 @@ export default function Workspace({
                 <table>
                   <thead>
                     <tr>
-                      <th>Produto</th>
+                      <th>Produto ou serviço</th>
                       <th>Un. vendidas</th>
                       <th>Un. compradas</th>
                       <th>Receita</th>
@@ -1636,39 +1829,27 @@ export default function Workspace({
                   </thead>
                   <tbody>
                     {store.products.map((p) => {
-                      const sales = stats.sales.filter(
-                        (s) => s.productId === p.id,
-                      );
                       const bought = stats.restocks
                         .filter((m) => m.productId === p.id)
                         .reduce((a, m) => a + m.quantity, 0);
+                      const sales = stats.sales.filter((s) => s.productId === p.id);
+                      const returns = stats.returns.filter((s) => s.productId === p.id);
                       // O produto entra no relatório se teve qualquer
                       // movimentação no período, comprada ou vendida.
-                      if (!sales.length && !bought) return null;
-                      const qty = sales.reduce((a, s) => a + s.quantity, 0),
-                        revenue = sales.reduce(
-                          (a, s) => a + s.quantity * s.unitPrice,
-                          0,
-                        ),
-                        cost = sales.reduce(
-                          (a, s) => a + s.quantity * s.unitCost,
-                          0,
-                        ),
-                        tax = sales.reduce(
-                          (a, s) =>
-                            a +
-                            Math.round(
-                              (s.quantity * s.unitPrice * s.tax) / 100,
-                            ),
-                          0,
-                        );
+                      if (!sales.length && !returns.length && !bought) return null;
+                      const net = (get: (m: Movement) => number) =>
+                        sales.reduce((a, s) => a + get(s), 0) - returns.reduce((a, s) => a + get(s), 0);
+                      const qty = net((s) => s.quantity),
+                        revenue = net((s) => s.quantity * s.unitPrice),
+                        cost = net((s) => s.quantity * s.unitCost),
+                        tax = net((s) => Math.round((s.quantity * s.unitPrice * s.tax) / 100));
                       return (
                         <tr key={p.id}>
                           <td className="strong">
-                            {p.name} · {p.capacity}
+                            {itemName(p)}
                           </td>
                           <td className="units-cell">{qty}</td>
-                          <td className="units-cell">{bought}</td>
+                          <td className="units-cell">{p.service ? "—" : bought}</td>
                           <td>{money(revenue)}</td>
                           <td>{money(cost)}</td>
                           <td>{money(tax)}</td>
@@ -1686,7 +1867,7 @@ export default function Workspace({
                   <tfoot>
                     <tr>
                       <td className="strong">Total do período</td>
-                      <td className="units-cell">{stats.unitsSold}</td>
+                      <td className="units-cell">{stats.unitsSold + stats.servicesSold}</td>
                       <td className="units-cell">{stats.unitsBought}</td>
                       <td>{money(stats.revenue)}</td>
                       <td>{money(stats.cogs)}</td>
@@ -1711,8 +1892,8 @@ export default function Workspace({
                 />
               )}
               <p className="panel-note">
-                Resultado estimado = receita − custo histórico dos itens
-                vendidos − impostos informados − despesas operacionais. Os
+                Resultado estimado = receita, já sem as devoluções, − custo histórico dos itens
+                vendidos − impostos informados − despesas operacionais − perdas de estoque. Os
                 valores consideram somente os registros incluídos no sistema. A
                 margem por produto não inclui as despesas operacionais.
               </p>
@@ -1720,9 +1901,17 @@ export default function Workspace({
           )}
           {page === "settings" && (
             <div className="settings-grid">
+              {!demo && (
+                <SubscriptionPanel
+                  subscription={subscription}
+                  support={support}
+                  email={user.name}
+                  company={store.company?.name}
+                />
+              )}
               <section className="panel company-panel">
                 <PanelHeading title="Sua empresa" subtitle="Dados exclusivos desta conta" />
-                <CompanyForm company={store.company} saving={saving || refreshing} onSave={save} />
+                <CompanyForm company={store.company} saving={saving || refreshing} onSave={async (command, id) => void (await save(command, id))} />
               </section>
               <section className="panel">
                 <PanelHeading
@@ -1760,7 +1949,7 @@ export default function Workspace({
                   <Database className="settings-data-icon" />
                   <h3>Exportar cópia dos dados</h3>
                   <p>
-                    Baixe os produtos, as movimentações e as despesas em JSON.
+                    Baixe clientes, produtos, movimentações, contas, orçamentos e ordens em JSON.
                     Guarde o arquivo em um local protegido.
                   </p>
                   <button
@@ -1790,17 +1979,7 @@ export default function Workspace({
           </footer>
         </main>
       </div>
-      {form && (
-        <OperationForm
-          mode={form.mode}
-          product={form.product}
-          validity={form.validity}
-          schedules={ready}
-          products={products}
-          close={() => setForm(null)}
-          save={save}
-        />
-      )}
+      {dialog && <div key={dialogKey(dialog)}>{dialogs(dialog)}</div>}
       {amountDialog === "goal" && (
         <AmountDialog
           title="Meta de vendas"
@@ -1810,7 +1989,7 @@ export default function Workspace({
           initial={goalFor(store.settings, goalMonth)}
           saving={saving}
           command={(amount) => ({ kind: "goal", month: goalMonth, amount })}
-          onSave={save}
+          onSave={async (command, id) => void (await save(command, id))}
           close={() => setAmountDialog(null)}
           removeLabel="Remover meta"
         />
@@ -1824,7 +2003,7 @@ export default function Workspace({
           initial={store.settings.rechargePrice ?? 0}
           saving={saving}
           command={(amount) => ({ kind: "recharge_price", amount })}
-          onSave={save}
+          onSave={async (command, id) => void (await save(command, id))}
           close={() => setAmountDialog(null)}
         />
       )}
@@ -1845,8 +2024,41 @@ export default function Workspace({
         </div>
       )}
     </div>
+    </ShopProvider>
   );
+  function dialogs(d: Dialog): ReactNode {
+    switch (d.type) {
+      case "product": return <ProductForm product={d.product} service={d.service} />;
+      case "purchase": return <PurchaseForm product={d.product} />;
+      case "archive": return <ArchiveForm product={d.product!} />;
+      case "adjust": return <AdjustDialog product={d.product} />;
+      case "expense": return <ExpenseForm />;
+      case "validity": return <ValidityForm />;
+      case "renew": return <RenewForm validity={d.validity} />;
+      case "dismiss": return <DismissForm validity={d.validity} />;
+      case "sale": return <SaleForm kind="sale" customer={d.customer} validity={d.validity} />;
+      case "quote": return <SaleForm kind="quote" quotation={d.quotation} copy={d.copy} customer={d.customer} />;
+      case "quotation": return <QuotationDialog quotation={d.quotation} />;
+      case "sell": return <SellDialog quotation={d.quotation} />;
+      case "operation": return <OperationDialog operation={d.operation} />;
+      case "return": return <ReturnDialog operation={d.operation} />;
+      case "cancel": return <CancelDialog operation={d.operation} what={d.what} />;
+      case "customer": return <CustomerDialog customer={d.customer} />;
+      case "customer-archive": return <CustomerArchiveDialog customer={d.customer} onDone={() => setCustomer(null)} />;
+      case "unit": return <UnitDialog customer={d.customer} unit={d.unit} />;
+      case "unit-archive": return <UnitArchiveDialog unit={d.unit} />;
+      case "order": return <OrderForm order={d.order} quotation={d.quotation} customer={d.customer} />;
+      case "order-detail": return <OrderDialog order={d.order} />;
+      case "finish": return <FinishDialog order={d.order} />;
+      case "receivable": return <ReceivableDialog customer={d.customer} />;
+      case "pay": return <PayDialog bill={d.bill} />;
+      case "due": return <DueDialog bill={d.bill} />;
+    }
+  }
 }
+// Trocar de janela recomeça os campos; salvar com a mesma aberta, não.
+const dialogKey = (d: Dialog) =>
+  [d.type, "order" in d && d.order?.status, "copy" in d && d.copy].join(":");
 function Statement({
   label,
   value,
@@ -1862,48 +2074,6 @@ function Statement({
       <strong className={total ? (value < 0 ? "negative" : "positive") : ""}>
         {money(value)}
       </strong>
-    </div>
-  );
-}
-function Pagination({
-  count,
-  page,
-  setPage,
-}: {
-  count: number;
-  page: number;
-  setPage: (p: number) => void;
-}) {
-  if (count <= 10)
-    return (
-      <div className="pagination">
-        <span>
-          {count} {count === 1 ? "registro" : "registros"}
-        </span>
-      </div>
-    );
-  return (
-    <div className="pagination">
-      <span>
-        {page * 10 + 1}–{Math.min(count, page * 10 + 10)} de {count} registros
-      </span>
-      <div>
-        <button
-          disabled={page === 0}
-          onClick={() => setPage(page - 1)}
-          aria-label="Página anterior"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <span>Página {page + 1}</span>
-        <button
-          disabled={(page + 1) * 10 >= count}
-          onClick={() => setPage(page + 1)}
-          aria-label="Próxima página"
-        >
-          <ChevronRight size={16} />
-        </button>
-      </div>
     </div>
   );
 }

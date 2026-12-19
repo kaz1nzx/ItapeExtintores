@@ -25,6 +25,7 @@ import {
   type Command,
   reminderNeedsAttention,
 } from "@/lib/domain";
+import { whatsappLink } from "@/lib/whatsapp";
 import { CountUp } from "./motion";
 import { Empty } from "./primitives";
 import RemindersPanel from "./reminders";
@@ -46,19 +47,17 @@ export function dueLabel(days: number) {
   return `Vence em ${days} dias`;
 }
 
-// Abre o WhatsApp com a mensagem pronta para o cliente. Números com DDD (10 ou
-// 11 dígitos) ganham o código do Brasil. Na demonstração os telefones são
-// fictícios, então o WhatsApp abre para escolher o contato.
-function whatsappLink(v: Validity, demo: boolean) {
+// Aviso pronto para o cliente.
+function validityLink(v: Validity, demo: boolean) {
   const late = daysBetween(today(), v.dueDate) < 0;
   const what = v.quantity === 1 ? "do extintor" : `dos ${v.quantity} extintores`;
-  const text =
+  return whatsappLink(
+    v.phone,
     `Olá, ${v.client}! ` +
-    `A validade ${what} (${v.item}) ${late ? "venceu" : "vence"} em ${display(v.dueDate)}. ` +
-    (late ? "Vamos agendar a recarga?" : "Podemos agendar a recarga antes do vencimento?");
-  let digits = demo ? "" : v.phone.replace(/\D/g, "");
-  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+      `A validade ${what} (${v.item}) ${late ? "venceu" : "vence"} em ${display(v.dueDate)}. ` +
+      (late ? "Vamos agendar a recarga?" : "Podemos agendar a recarga antes do vencimento?"),
+    demo,
+  );
 }
 
 type Filter = "attention" | "overdue" | "soon" | "upcoming" | "all";
@@ -417,7 +416,7 @@ function AgendaItem({
       <div className="agenda-actions">
         <a
           className="button whatsapp"
-          href={whatsappLink(v, demo)}
+          href={validityLink(v, demo)}
           target="_blank"
           rel="noopener noreferrer"
           title={v.phone ? `Enviar mensagem para ${v.phone}` : "Escolher o contato no WhatsApp"}
@@ -498,14 +497,14 @@ export function ValidityStrip({
 }
 
 /** Aparece enquanto o banco ainda não recebeu o database/upgrade.sql. */
-export function ValidityUpgradeNotice() {
+export function ValidityUpgradeNotice({ what = "O calendário de validades precisa" }: { what?: string }) {
   return (
     <section className="panel upgrade-notice">
       <div className="empty">
         <Database size={38} strokeWidth={1.3} />
         <h3>Falta atualizar o banco de dados</h3>
         <p>
-          O calendário de validades precisa da atualização{" "}
+          {what} da atualização{" "}
           <code>database/upgrade.sql</code>. No Supabase, abra o SQL Editor,
           execute o arquivo inteiro e recarregue esta página. Nenhum dado é
           apagado.

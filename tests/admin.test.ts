@@ -5,6 +5,7 @@ import {
   billing,
   billingQueue,
   describeEvent,
+  eventAuthor,
   missingFunction,
   nextPaidUntil,
   summarizeAccounts,
@@ -57,6 +58,8 @@ test("resume contas: receita mensal só das ativas e atraso separado das suspens
     total: 4,
     active: 3,
     pending: 0,
+    trial: 0,
+    trialExpired: 0,
     suspended: 1,
     overdue: 1,
     current: 2,
@@ -116,6 +119,36 @@ test("conta aguardando ativação não conta como ativa nem entra na cobrança",
   assert.deepEqual(billingQueue([waiting], today), []);
 });
 
+test("contas em teste e bloqueadas por atraso ficam fora da receita", () => {
+  const list = [
+    account({ id: "t", status: "trial", state: "trial", trialEndsAt: "2026-09-26T15:00:00Z" }),
+    account({ id: "e", status: "trial", state: "trial_expired", trialEndsAt: "2026-09-20T15:00:00Z" }),
+    account({ id: "x", state: "expired", autoBlock: true, paidUntil: "2026-08-01" }),
+    account({ id: "a", state: "active", paidUntil: "2026-10-20", operations30: 1 }),
+  ];
+  assert.deepEqual(list.map((a) => billing(a, today)), ["trial", "trial_expired", "expired", "current"]);
+  const s = summarizeAccounts(list, today);
+  assert.deepEqual(
+    [s.active, s.current, s.trial, s.trialExpired, s.overdue, s.mrr, s.paying, s.idle],
+    [1, 1, 1, 1, 1, 14990, 1, 0],
+  );
+  // As situações do gráfico somam todas as contas.
+  assert.equal(s.current + s.overdue + s.trial + s.trialExpired + s.pending + s.suspended, s.total);
+  // A bloqueada por atraso continua na fila de cobrança; o teste, não.
+  assert.deepEqual(billingQueue(list, today).map((a) => a.id), ["x"]);
+});
+
+test("valida preço, dias de teste e prorrogação", () => {
+  const ok = (value: unknown) => adminCommandSchema.safeParse(value).success;
+  assert.ok(ok({ kind: "pricing", monthlyFee: 9900, trialDays: 3, graceDays: 5 }));
+  assert.ok(ok({ kind: "pricing", monthlyFee: 0, trialDays: 0, graceDays: 0 }));
+  assert.ok(!ok({ kind: "pricing", monthlyFee: 9900, trialDays: 61, graceDays: 5 }));
+  assert.ok(!ok({ kind: "pricing", monthlyFee: 9900, trialDays: 1.5, graceDays: 5 }));
+  const plan = { kind: "plan", accountId: id, monthlyFee: 9900, paidUntil: null, notes: "" };
+  assert.ok(ok({ ...plan, autoBlock: true, trialEndsOn: "2026-12-31" }));
+  assert.ok(!ok({ ...plan, trialEndsOn: "2026-02-30" }));
+});
+
 test("registro de ações vira frase legível", () => {
   const base = { id: 1, createdAt: "2026-09-24T20:00:00Z", admin: "dono@x.com", account: "Fogo Zero" };
   assert.equal(describeEvent({ ...base, action: "status", details: { from: "active", to: "suspended" } }), "suspendeu o acesso de Fogo Zero");
@@ -129,6 +162,11 @@ test("registro de ações vira frase legível", () => {
     describeEvent({ ...base, action: "plan", details: { monthlyFee: 14990, paidUntil: null } }),
     /^editou a assinatura de Fogo Zero: R\$\s149,90, vencimento sem vencimento$/,
   );
+  const signup = { ...base, admin: "", action: "signup" as const, details: { trialEndsAt: "2026-09-27T20:00:00Z", reused: false } };
+  assert.equal(eventAuthor(signup), "Fogo Zero");
+  assert.equal(describeEvent(signup), "criou a conta e começou o teste grátis, até 27/09/2026 às 17:00");
+  assert.match(describeEvent({ ...signup, details: { reused: true } }), /CNPJ que já usou/);
+  assert.match(describeEvent({ ...base, action: "pricing", details: { monthlyFee: 9900, trialDays: 3, graceDays: 5 } }), /^alterou o plano: R\$\s99,00 por mês, 3 dias de teste e 5 de tolerância$/);
 });
 
 test("reconhece conta suspensa e banco sem a atualização", () => {

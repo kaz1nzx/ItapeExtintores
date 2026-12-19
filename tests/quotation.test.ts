@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { applyCommand, emptyStore, commandSchema, today, QUOTATION_COMPANY, type Quotation, type User } from "../src/lib/domain";
+import { applyCommand } from "../src/lib/apply";
+import { emptyStore, commandSchema, today, QUOTATION_COMPANY, type Quotation, type User } from "../src/lib/domain";
+import { createOrderPdf, orderFilename } from "../src/lib/order-pdf";
+import { demoStore } from "../src/lib/demo";
 import { createQuotationPdf, quotationFilename, quotationTotal } from "../src/lib/quotation-pdf";
 
 const user: User = { id: "owner", name: "Administrador", role: "admin" };
@@ -78,4 +81,16 @@ test("PDF pagina itens e observações longas sem perder o total", async () => {
   assert.ok(pdf.getNumberOfPages() > 1);
   assert.equal(quotationTotal(quotation), 200000000000000);
   assert.ok(pdf.output("arraybuffer").byteLength > 10000);
+});
+
+test("PDF da ordem de serviço pagina muitos extintores, antes e depois da entrega", async () => {
+  const order = demoStore().orders[0];
+  assert.match(orderFilename(order), /^ordem-de-servico-\d{4}-\d{4}\.pdf$/);
+  const single = await createOrderPdf(order, fonts);
+  assert.equal(single.getNumberOfPages(), 1);
+  const units = Array.from({ length: 100 }, (_, i) => ({ ...order.units[0], unitId: `u${i}`, serial: `AB-${i}`, location: "Corredor do bloco B, próximo à escada de emergência" }));
+  for (const status of ["open", "done", "cancelled"] as const) {
+    const pdf = await createOrderPdf({ ...order, units, status }, fonts);
+    assert.ok(pdf.getNumberOfPages() > 1, status);
+  }
 });

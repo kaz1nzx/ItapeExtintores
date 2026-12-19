@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { applyCommand } from "../src/lib/apply";
 import {
-  applyCommand,
   emptyStore,
   summarize,
   today,
@@ -152,7 +152,8 @@ test("compras e despesas não são descontadas duas vezes do resultado", () => {
   const result = summarize(s, today(), today());
   assert.equal(result.profit, 9440);
   assert.equal(result.purchases, 62000);
-  assert.equal(result.cash, -33960);
+  // Caixa: o que entrou menos o que saiu de fato (imposto é só estimativa).
+  assert.equal(result.cash, -30000);
 });
 test("filtra período incluindo limites", () => {
   const s = stocked();

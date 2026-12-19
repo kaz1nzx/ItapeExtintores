@@ -26,6 +26,9 @@ import {
   ShieldUser,
   UserPlus,
   History,
+  Hourglass,
+  MessageCircle,
+  Tags,
 } from "lucide-react";
 import { daysBetween, money } from "@/lib/domain";
 import {
@@ -35,11 +38,17 @@ import {
   nextPaidUntil,
   summarizeAccounts,
   describeEvent,
+  eventAuthor,
+  supportLink,
+  supportNumber,
   type AdminAccount,
   type AdminCommand,
   type AdminOverview,
+  type AdminPlan,
   type Billing,
 } from "@/lib/admin";
+import { localDay, localMoment, trialLabel } from "@/lib/subscription";
+import { daysText } from "@/lib/signup";
 import { Empty, Metric, Modal, PanelHeading, problem } from "./primitives";
 import { CountUp } from "./motion";
 import { ActivityChart, StatusBreakdown, UsageBars } from "./admin-charts";
@@ -49,20 +58,11 @@ const nav = [
   { id: "accounts", label: "Contas", icon: Users },
 ] as const;
 type View = (typeof nav)[number]["id"];
-type Filter = "all" | "active" | "pending" | "overdue" | "suspended";
+type Filter = "all" | "active" | "trial" | "trial_expired" | "pending" | "overdue" | "suspended";
 type DialogKind = "status" | "plan" | "payment";
 
 const integer = (n: number) => String(Math.round(n));
 const displayDate = (date: string) => date.split("-").reverse().join("/");
-// Datas de Authentication chegam com horário em UTC; o painel conta dias no
-// fuso dos registros.
-const localDay = (timestamp: string) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(timestamp));
 const name = (a: AdminAccount) => a.company || a.email;
 const initials = (a: AdminAccount) =>
   name(a).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2).toUpperCase() || "—";
@@ -103,7 +103,33 @@ const badges: Record<Billing, { label: string; className: string }> = {
   overdue: { label: "Em atraso", className: "warning" },
   suspended: { label: "Suspensa", className: "off" },
   pending: { label: "Aguardando ativação", className: "pending" },
+  trial: { label: "Em teste", className: "pending" },
+  trial_expired: { label: "Teste encerrado", className: "off" },
+  expired: { label: "Bloqueada por atraso", className: "off" },
 };
+// Coluna de cobrança: em teste, o que importa é quando ele termina.
+function billingText(a: AdminAccount, today: string) {
+  if (a.status !== "trial" || !a.trialEndsAt)
+    return `${dueText(a.paidUntil, today)}${a.paidUntil ? ` · ${shortDate(a.paidUntil, today)}` : ""}`;
+  if (a.trialReused) return "CNPJ já usou o teste";
+  return a.state === "trial"
+    ? `Teste ${trialLabel(a.trialEndsAt, today)}`
+    : `Teste terminou em ${displayDate(localDay(a.trialEndsAt))}`;
+}
+// Primeiro contato com quem se cadastrou, com o número que a empresa informou.
+function contactLink(a: AdminAccount) {
+  const number = supportNumber(a.phone);
+  if (!number) return null;
+  const hello = `Olá${a.contact ? `, ${a.contact.split(" ")[0]}` : ""}!`;
+  return supportLink(
+    number,
+    a.status !== "trial"
+      ? `${hello} Aqui é do ExtinPro.`
+      : a.state === "trial"
+        ? `${hello} Aqui é do ExtinPro. Como está sendo o teste do sistema? Posso ajudar em algo?`
+        : `${hello} Aqui é do ExtinPro. Seu teste terminou e os dados da ${name(a)} continuam guardados. Quer seguir usando o sistema?`,
+  );
+}
 // Data e hora do registro de ações, no fuso dos registros.
 const moment = (timestamp: string) =>
   new Date(timestamp).toLocaleString("pt-BR", {
@@ -133,6 +159,7 @@ export default function AdminPanel({
   const [dialog, setDialog] = useState<{ kind: DialogKind; id: string } | null>(
     null,
   );
+  const [pricing, setPricing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [synced, setSynced] = useState<string | null>(null);
@@ -148,7 +175,7 @@ export default function AdminPanel({
     return () => clearTimeout(id);
   }, [notice]);
 
-  const { today, accounts, activity } = data;
+  const { today, accounts, activity, plan } = data;
   // Banco sem o registro de ações (upgrade antigo) não manda a lista.
   const events = data.events ?? [];
   const summary = useMemo(
@@ -172,13 +199,21 @@ export default function AdminPanel({
       return filter === "all"
         ? true
         : filter === "active"
-          ? b !== "suspended" && b !== "pending"
-          : b === filter;
+          ? ["overdue", "due", "current", "untracked"].includes(b)
+          : filter === "overdue"
+            ? b === "overdue" || b === "expired"
+            : b === filter;
     })
     .sort((a, b) => name(a).localeCompare(name(b), "pt-BR"));
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: "all", label: "Todas", count: summary.total },
     { id: "active", label: "Ativas", count: summary.active },
+    ...(summary.trial
+      ? [{ id: "trial" as const, label: "Em teste", count: summary.trial }]
+      : []),
+    ...(summary.trialExpired
+      ? [{ id: "trial_expired" as const, label: "Teste encerrado", count: summary.trialExpired }]
+      : []),
     // Só aparece quando há conta nova esperando.
     ...(summary.pending
       ? [{ id: "pending" as const, label: "Aguardando", count: summary.pending }]
@@ -231,6 +266,7 @@ export default function AdminPanel({
       setData(result);
       setSynced(stamp());
       setDialog(null);
+      setPricing(false);
       setNotice({ message });
     } catch (e) {
       throw new Error(problem(e));
@@ -410,6 +446,16 @@ export default function AdminPanel({
               </p>
             </div>
             <div className="heading-actions">
+              {plan && (
+                <button
+                  className="secondary"
+                  onClick={() => setPricing(true)}
+                  disabled={saving || refreshing}
+                >
+                  <Tags size={16} />
+                  Preço e teste
+                </button>
+              )}
               <button
                 className="secondary"
                 onClick={refresh}
@@ -423,6 +469,42 @@ export default function AdminPanel({
 
           {view === "overview" && (
             <>
+              {plan && !plan.monthlyFee && (
+                <div className="billing-notice" role="status">
+                  <Tags size={20} aria-hidden="true" />
+                  <div>
+                    <strong>Defina o preço da assinatura</strong>
+                    <p>
+                      O cadastro no site e a tela de assinatura mostram
+                      “Consulte o valor” enquanto não houver um preço.
+                    </p>
+                  </div>
+                  <button onClick={() => setPricing(true)}>
+                    Definir preço <ArrowRight size={16} />
+                  </button>
+                </div>
+              )}
+              {summary.trial + summary.trialExpired > 0 && (
+                <div className="billing-notice" role="status">
+                  <Hourglass size={20} aria-hidden="true" />
+                  <div>
+                    <strong>
+                      {summary.trial === 1
+                        ? "1 empresa testando o sistema"
+                        : `${summary.trial} empresas testando o sistema`}
+                      {summary.trialExpired > 0 &&
+                        ` · ${summary.trialExpired} com teste encerrado`}
+                    </strong>
+                    <p>
+                      Fale com elas pelo WhatsApp na lista de contas. Ao receber
+                      o pagamento, registre-o para liberar a assinatura.
+                    </p>
+                  </div>
+                  <button onClick={() => showAccounts(summary.trial ? "trial" : "trial_expired")}>
+                    Ver contas <ArrowRight size={16} />
+                  </button>
+                </div>
+              )}
               {summary.pending > 0 && (
                 <div className="billing-notice" role="status">
                   <UserPlus size={20} aria-hidden="true" />
@@ -433,8 +515,8 @@ export default function AdminPanel({
                         : `${summary.pending} contas novas aguardando ativação`}
                     </strong>
                     <p>
-                      Contas novas só entram no sistema depois que você ativa.
-                      Confira se são mesmo seus clientes antes de liberar.
+                      Foram criadas fora do cadastro do site e só entram depois
+                      que você ativa. Confira se são mesmo seus clientes.
                     </p>
                   </div>
                   <button onClick={() => showAccounts("pending")}>
@@ -563,6 +645,18 @@ export default function AdminPanel({
                         color: "var(--amber)",
                       },
                       {
+                        key: "trial",
+                        label: "Em teste",
+                        count: summary.trial,
+                        color: "var(--trial)",
+                      },
+                      {
+                        key: "trial_expired",
+                        label: "Teste encerrado",
+                        count: summary.trialExpired,
+                        color: "var(--faint)",
+                      },
+                      {
                         key: "pending",
                         label: "Aguardando ativação",
                         count: summary.pending,
@@ -611,7 +705,7 @@ export default function AdminPanel({
               <section className="panel audit-panel">
                 <PanelHeading
                   title="Registro de ações"
-                  subtitle="Quem ativou, suspendeu, editou ou registrou pagamento, e quando"
+                  subtitle="Cadastros, ativações, suspensões, assinaturas e pagamentos, com data e autor"
                 />
                 {events.length ? (
                   <ol className="audit-list">
@@ -619,7 +713,7 @@ export default function AdminPanel({
                       <li key={e.id}>
                         <time dateTime={e.createdAt}>{moment(e.createdAt)}</time>
                         <span>
-                          <strong>{e.admin || "Administrador removido"}</strong>{" "}
+                          <strong>{eventAuthor(e)}</strong>{" "}
                           {describeEvent(e)}
                         </span>
                       </li>
@@ -628,7 +722,7 @@ export default function AdminPanel({
                 ) : (
                   <Empty
                     title="Nenhuma ação registrada"
-                    description="Ativações, suspensões, assinaturas e pagamentos aparecem aqui."
+                    description="Cadastros, ativações, suspensões e pagamentos aparecem aqui."
                   />
                 )}
               </section>
@@ -639,9 +733,9 @@ export default function AdminPanel({
             <>
               <p className="info-line">
                 <Info size={16} />
-                Para cadastrar um cliente, crie o usuário com e-mail e senha em
-                Authentication → Users no Supabase. Ele aparece aqui aguardando
-                ativação e só entra no sistema depois que você clicar em Ativar.
+                {plan
+                  ? `Os clientes criam a própria conta em /cadastro${plan.trialDays ? ` e testam por ${daysText(plan.trialDays)}` : ""}. Depois disso o acesso pausa sozinho, sem apagar nada, até você registrar o pagamento.`
+                  : "Para cadastrar um cliente, crie o usuário com e-mail e senha em Authentication → Users no Supabase. Ele aparece aqui aguardando ativação."}
               </p>
               <section className="panel">
                 <div className="stock-toolbar admin-toolbar">
@@ -722,8 +816,7 @@ export default function AdminPanel({
                                   <span className="muted">Sem mensalidade</span>
                                 )}
                                 <small className={`due-note ${b}`}>
-                                  {dueText(a.paidUntil, today)}
-                                  {a.paidUntil && ` · ${shortDate(a.paidUntil, today)}`}
+                                  {billingText(a, today)}
                                 </small>
                               </td>
                               <td>
@@ -735,6 +828,18 @@ export default function AdminPanel({
                               </td>
                               <td>
                                 <div className="row-actions">
+                                  {contactLink(a) && (
+                                    <a
+                                      className="icon-button"
+                                      href={contactLink(a)!}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`Falar com ${name(a)} no WhatsApp`}
+                                      title={`WhatsApp${a.contact ? ` de ${a.contact}` : ""} · ${a.phone}`}
+                                    >
+                                      <MessageCircle size={16} />
+                                    </a>
+                                  )}
                                   <button
                                     className="icon-button"
                                     onClick={() => open("payment", a)}
@@ -751,7 +856,17 @@ export default function AdminPanel({
                                   >
                                     <Pencil size={15} />
                                   </button>
-                                  {a.status !== "active" ? (
+                                  {a.status === "trial" || b === "expired" ? (
+                                    // Assinar e voltar do atraso passam pelo pagamento.
+                                    <button
+                                      className="row-toggle activate"
+                                      onClick={() => open("payment", a)}
+                                      aria-label={`Liberar a assinatura de ${name(a)}`}
+                                    >
+                                      <LockOpen size={14} />
+                                      Liberar
+                                    </button>
+                                  ) : a.status !== "active" ? (
                                     <button
                                       className={`row-toggle ${a.status === "pending" ? "activate" : ""}`}
                                       onClick={() => open("status", a)}
@@ -790,7 +905,7 @@ export default function AdminPanel({
                     description={
                       accounts.length
                         ? "Tente outro e-mail, empresa ou filtro."
-                        : "Crie o primeiro usuário em Authentication → Users no Supabase."
+                        : "As empresas aparecem aqui assim que se cadastrarem em /cadastro."
                     }
                   />
                 )}
@@ -805,6 +920,14 @@ export default function AdminPanel({
           </footer>
         </main>
       </div>
+      {pricing && plan && (
+        <PricingDialog
+          plan={plan}
+          saving={saving}
+          close={() => setPricing(false)}
+          run={run}
+        />
+      )}
       {dialog && current && (
         <AccountDialog
           key={`${dialog.kind}-${current.id}`}
@@ -855,7 +978,10 @@ function AccountDialog({
   const [reactivate, setReactivate] = useState(true);
   const suspend = account.status === "active";
   const pending = account.status === "pending";
-  const next = nextPaidUntil(account.paidUntil, today);
+  const trial = account.status === "trial";
+  const blocked = account.state === "expired";
+  const next = account.nextPaidUntil ?? nextPaidUntil(account.paidUntil, today);
+  const trialDay = trial && account.trialEndsAt ? localDay(account.trialEndsAt) : null;
   const who = name(account);
   const statusAction = suspend
     ? "Suspender acesso"
@@ -893,7 +1019,7 @@ function AccountDialog({
         paidUntil: account.paidUntil,
         reactivate: back,
       };
-      message = `Pagamento registrado. Próximo vencimento: ${displayDate(next)}.${back ? " Acesso reativado." : ""}`;
+      message = `Pagamento registrado. Próximo vencimento: ${displayDate(next)}.${back || blocked ? " Acesso liberado." : ""}`;
     } else {
       const f = new FormData(e.currentTarget);
       const fee = Math.round(Number(String(f.get("fee") ?? "")) * 100);
@@ -907,6 +1033,9 @@ function AccountDialog({
         monthlyFee: fee,
         paidUntil: String(f.get("paidUntil") ?? "") || null,
         notes: String(f.get("notes") ?? "").trim(),
+        // Banco sem a atualização não tem o bloqueio automático nem o teste.
+        ...(account.autoBlock !== undefined ? { autoBlock: f.get("autoBlock") === "on" } : {}),
+        ...(trialDay ? { trialEndsOn: String(f.get("trialEndsOn") ?? "") || trialDay } : {}),
       };
       message = `Assinatura de ${who} atualizada.`;
     }
@@ -984,10 +1113,20 @@ function AccountDialog({
                     onChange={(e) => setReactivate(e.target.checked)}
                   />
                   <span>
-                    <strong>{pending ? "Ativar o acesso agora" : "Reativar o acesso agora"}</strong>
-                    {pending
-                      ? "Esta conta ainda não foi ativada."
-                      : "Esta conta está suspensa."}{" "}
+                    <strong>
+                      {trial
+                        ? "Liberar a assinatura agora"
+                        : pending
+                          ? "Ativar o acesso agora"
+                          : "Reativar o acesso agora"}
+                    </strong>
+                    {trial
+                      ? account.state === "trial"
+                        ? "Esta conta ainda está no teste grátis."
+                        : "O teste grátis desta conta terminou."
+                      : pending
+                        ? "Esta conta ainda não foi ativada."
+                        : "Esta conta está suspensa."}{" "}
                     Desmarque para só registrar o pagamento.
                   </span>
                 </label>
@@ -996,7 +1135,13 @@ function AccountDialog({
                 <Info size={16} />
                 <span>
                   O vencimento avança um mês
-                  {account.paidUntil ? " a partir do vencimento atual" : " a partir de hoje"}
+                  {blocked
+                    ? " a partir de hoje, porque a conta estava bloqueada por atraso"
+                    : account.paidUntil
+                      ? " a partir do vencimento atual"
+                      : trial && account.state === "trial"
+                        ? " a partir do fim do teste"
+                        : " a partir de hoje"}
                   . Para outro período ou valor, edite a assinatura.
                 </span>
               </p>
@@ -1028,6 +1173,29 @@ function AccountDialog({
                   />
                 </label>
               </div>
+              {trialDay && (
+                <label>
+                  Teste grátis até o fim do dia
+                  <input
+                    name="trialEndsOn"
+                    type="date"
+                    defaultValue={trialDay}
+                    min="2000-01-01"
+                    max="2100-12-31"
+                    required
+                  />
+                </label>
+              )}
+              {account.autoBlock !== undefined && !account.admin && (
+                <label className="check">
+                  <input type="checkbox" name="autoBlock" defaultChecked={account.autoBlock} />
+                  <span>
+                    <strong>Bloquear sozinha se atrasar</strong>
+                    Passada a tolerância do plano, o acesso pausa até você
+                    registrar o pagamento. Desmarcado, só você suspende.
+                  </span>
+                </label>
+              )}
               <label>
                 Observações <span className="optional">(opcional)</span>
                 <textarea
@@ -1043,7 +1211,10 @@ function AccountDialog({
                   ? `Último pagamento registrado em ${displayDate(account.lastPaymentOn)}.`
                   : "Nenhum pagamento registrado ainda."}{" "}
                 Cliente desde {displayDate(localDay(account.createdAt))}, com{" "}
-                {account.products} produtos e {account.sales} vendas registrados.
+                {account.products} {account.products === 1 ? "produto" : "produtos"} e{" "}
+                {account.sales} {account.sales === 1 ? "venda" : "vendas"}.
+                {account.cnpj && ` CNPJ ${account.cnpj}.`}
+                {account.trialEndsAt && !account.trialReused && ` Teste até ${localMoment(account.trialEndsAt)}.`}
               </p>
             </>
           )}
@@ -1064,6 +1235,94 @@ function AccountDialog({
                   : kind === "plan"
                     ? "Salvar assinatura"
                     : statusAction}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </Modal>
+  );
+}
+
+// Condições do plano: preço, dias de teste e tolerância no atraso.
+function PricingDialog({
+  plan,
+  saving,
+  close,
+  run,
+}: {
+  plan: AdminPlan;
+  saving: boolean;
+  close: () => void;
+  run: (command: AdminCommand, message: string) => Promise<void>;
+}) {
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    setError("");
+    const f = new FormData(e.currentTarget);
+    const number = (field: string) => Number(String(f.get(field) ?? ""));
+    const fee = Math.round(number("fee") * 100);
+    if (!Number.isFinite(fee) || fee < 0 || fee > 100_000_000) {
+      setError("Informe uma mensalidade entre R$ 0,00 e R$ 1.000.000,00.");
+      return;
+    }
+    try {
+      await run(
+        {
+          kind: "pricing",
+          monthlyFee: fee,
+          trialDays: number("trialDays"),
+          graceDays: number("graceDays"),
+        },
+        "Preço e teste atualizados.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível salvar.");
+    }
+  }
+  return (
+    <Modal
+      title="Preço e teste grátis"
+      subtitle="O que vale para quem se cadastra pelo site"
+      close={close}
+      busy={saving}
+    >
+      <form className="admin-dialog" onSubmit={submit}>
+        <fieldset disabled={saving}>
+          <label>
+            Mensalidade (R$)
+            <input name="fee" type="number" defaultValue={(plan.monthlyFee / 100).toFixed(2)} min="0" max="1000000" step="0.01" required autoFocus />
+          </label>
+          <div className="form-grid">
+            <label>
+              Dias de teste grátis
+              <input name="trialDays" type="number" defaultValue={plan.trialDays} min="0" max="60" step="1" required />
+            </label>
+            <label>
+              Dias de tolerância no atraso
+              <input name="graceDays" type="number" defaultValue={plan.graceDays} min="0" max="30" step="1" required />
+            </label>
+          </div>
+          <p className="hint">
+            <Info size={16} />
+            <span>
+              O novo preço vale para os próximos cadastros e para quem está em
+              teste. Quem já assina mantém o valor atual. A tolerância vale para
+              todas as contas com bloqueio automático.
+            </span>
+          </p>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="form-actions">
+            <button type="button" onClick={close}>
+              Cancelar
+            </button>
+            <button className="primary" type="submit">
+              {saving ? "Salvando…" : "Salvar"}
             </button>
           </div>
         </fieldset>

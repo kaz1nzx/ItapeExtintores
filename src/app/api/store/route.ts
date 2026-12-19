@@ -12,16 +12,23 @@ const loadFailed = () =>
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // GET sem parâmetros: janela de dados (mês atual e anterior).
 // ?from=&to=[&full=1]: período anterior à janela, ou um mês da exportação.
-// ?quotations=1&q=&page=: orçamentos de todos os períodos, 10 por página.
+// ?list=&q=&filter=&page=: orçamentos, ordens, clientes ou extintores de todos
+// os períodos, por página.
+// ?customer=: ficha do cliente. ?operation=: linhas e parcelas de uma venda ou
+// compra.
 const query = z.union([
   z.object({ from: day, to: day, full: z.enum(["1"]).optional() }).strict(),
   z
     .object({
-      quotations: z.literal("1"),
-      q: z.string().max(120).optional(),
-      page: z.coerce.number().int().min(0).max(100_000).optional(),
+      list: z.enum(["quotations", "orders", "customers", "units"]),
+      q: z.string().max(120).default(""),
+      filter: z.string().regex(/^[a-z]{0,12}$/).default("all"),
+      page: z.coerce.number().int().min(0).max(100_000).default(0),
+      size: z.coerce.number().int().min(1).max(500).default(10),
     })
     .strict(),
+  z.object({ customer: z.uuid() }).strict(),
+  z.object({ operation: z.uuid() }).strict(),
   z.object({}).strict(),
 ]);
 export async function GET(request: Request) {
@@ -39,11 +46,21 @@ export async function GET(request: Request) {
       to_date: params.to,
       full_export: params.full === "1",
     });
-  else if ("quotations" in params)
-    result = await client.rpc("itape_quotations", {
-      search: params.q ?? "",
-      page: params.page ?? 0,
+  else if ("list" in params) {
+    result = await client.rpc("itape_search", {
+      what: params.list,
+      search: params.q,
+      filter: params.filter,
+      page: params.page,
+      size: params.size,
     });
+    // Banco sem a atualização: só a lista de orçamentos existia.
+    if (result.error && missingFunction(result.error) && params.list === "quotations")
+      result = await client.rpc("itape_quotations", { search: params.q, page: params.page });
+  } else if ("customer" in params)
+    result = await client.rpc("itape_customer", { customer: params.customer });
+  else if ("operation" in params)
+    result = await client.rpc("itape_operation", { operation: params.operation });
   else {
     result = await client.rpc("itape_snapshot");
     // Banco sem a atualização: o estado completo, como antes.
@@ -52,10 +69,17 @@ export async function GET(request: Request) {
   }
   const { data, error } = result;
   if (error && suspendedError(error)) return suspended(error.message);
-  if (error?.message === "Período inválido." || error?.message === "Busca inválida.")
+  if (error && ["Período inválido.", "Busca inválida.", "Cliente não encontrado."].includes(error.message))
     return json({ error: error.message }, 400);
   return error ? loadFailed() : json(data);
 }
+// Uma ordem com 100 extintores e 24 parcelas passa de 8 KB.
+const MAX_BODY = 32_768;
+// Regras de unicidade que a pessoa pode resolver sozinha.
+const duplicate = (message: string) =>
+  message.includes("itape_customers_owner_document")
+    ? "Já existe um cliente com este CPF ou CNPJ."
+    : "Este código de produto já está cadastrado.";
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
@@ -64,7 +88,7 @@ export async function POST(request: Request) {
   }
   const client = await signedIn();
   if (!client) return json({ error: "Entre novamente para continuar." }, 401);
-  const raw = await readBody(request, 8192);
+  const raw = await readBody(request, MAX_BODY);
   if (raw === null)
     return json({ error: "Solicitação muito grande." }, 413);
   let value;
@@ -100,7 +124,7 @@ export async function POST(request: Request) {
     // database/upgrade.sql: o app já envia operações que ela não conhece.
     const message =
       error.code === "23505"
-        ? "Este código de produto já está cadastrado."
+        ? duplicate(error.message)
         : error.message === "Operação desconhecida."
           ? "O banco de dados ainda não tem esta função. Aplique database/upgrade.sql no SQL Editor do Supabase e tente novamente."
           : error.code === "P0001"

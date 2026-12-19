@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addMonths, daysBetween } from "@/lib/domain";
+import { localMoment, type AccessStatus } from "@/lib/subscription";
 
 // Conta de Authentication como o painel do administrador a recebe de
 // itape_admin_overview (database/upgrade.sql). Uso em contagens, nunca valores
@@ -12,7 +13,18 @@ export type AdminAccount = {
   company: string;
   admin: boolean;
   // pending: conta nova, ainda não liberada pelo administrador.
-  status: "active" | "suspended" | "pending";
+  // trial: cadastro feito pelo site, com teste grátis até trialEndsAt.
+  status: "active" | "suspended" | "pending" | "trial";
+  // Situação de acesso calculada pelo banco. Estes campos faltam em um banco
+  // sem a atualização do cadastro pelo site.
+  state?: AccessStatus;
+  trialEndsAt?: string | null;
+  trialReused?: boolean;
+  autoBlock?: boolean;
+  nextPaidUntil?: string;
+  contact?: string;
+  phone?: string;
+  cnpj?: string;
   monthlyFee: number;
   paidUntil: string | null;
   lastPaymentOn: string | null;
@@ -27,14 +39,16 @@ export type AdminActivity = { date: string; operations: number; accounts: number
 // Ação registrada em itape_private.admin_events.
 export type AdminEvent = {
   id: number;
-  action: "status" | "plan" | "payment";
+  action: "status" | "plan" | "payment" | "signup" | "pricing";
   details: Record<string, unknown>;
   createdAt: string;
   admin: string;
   account: string;
 };
+export type AdminPlan = { monthlyFee: number; trialDays: number; graceDays: number };
 export type AdminOverview = {
   today: string;
+  plan?: AdminPlan;
   accounts: AdminAccount[];
   activity: AdminActivity[];
   events?: AdminEvent[];
@@ -43,10 +57,23 @@ export type AdminOverview = {
 // A partir de quantos dias antes do vencimento a cobrança entra em atenção.
 export const BILLING_ALERT_DAYS = 7;
 
-export type Billing = "pending" | "suspended" | "overdue" | "due" | "current" | "untracked";
+export type Billing =
+  | "pending"
+  | "suspended"
+  | "trial"
+  | "trial_expired"
+  // expired: em atraso além da tolerância, já bloqueada sozinha.
+  | "expired"
+  | "overdue"
+  | "due"
+  | "current"
+  | "untracked";
 export function billing(account: AdminAccount, today: string): Billing {
   if (account.status === "pending") return "pending";
   if (account.status === "suspended") return "suspended";
+  if (account.status === "trial")
+    return account.state === "trial" ? "trial" : "trial_expired";
+  if (account.state === "expired") return "expired";
   if (!account.paidUntil) return "untracked";
   const days = daysBetween(today, account.paidUntil);
   return days < 0 ? "overdue" : days <= BILLING_ALERT_DAYS ? "due" : "current";
@@ -54,16 +81,19 @@ export function billing(account: AdminAccount, today: string): Billing {
 
 export function summarizeAccounts(accounts: AdminAccount[], today: string) {
   const states = accounts.map((a) => ({ a, b: billing(a, today) }));
-  const active = states.filter(({ b }) => b !== "suspended" && b !== "pending");
-  const overdue = states.filter(({ b }) => b === "overdue");
+  const active = states.filter(({ b }) => ["overdue", "due", "current", "untracked"].includes(b));
+  const overdue = states.filter(({ b }) => b === "overdue" || b === "expired");
   return {
     total: accounts.length,
     active: active.length,
     pending: states.filter(({ b }) => b === "pending").length,
+    trial: states.filter(({ b }) => b === "trial").length,
+    trialExpired: states.filter(({ b }) => b === "trial_expired").length,
     suspended: states.filter(({ b }) => b === "suspended").length,
+    // Em atraso, com ou sem o bloqueio automático já aplicado.
     overdue: overdue.length,
     // Em dia: ativas sem cobrança vencida (inclui as sem vencimento definido).
-    current: active.length - overdue.length,
+    current: active.filter(({ b }) => b !== "overdue").length,
     untracked: states.filter(({ b }) => b === "untracked").length,
     mrr: active.reduce((sum, { a }) => sum + a.monthlyFee, 0),
     paying: active.filter(({ a }) => a.monthlyFee > 0).length,
@@ -75,7 +105,7 @@ export function summarizeAccounts(accounts: AdminAccount[], today: string) {
 // Cobranças que pedem ação: vencidas primeiro, depois as que vencem em breve.
 export function billingQueue(accounts: AdminAccount[], today: string) {
   return accounts
-    .filter((a) => ["overdue", "due"].includes(billing(a, today)))
+    .filter((a) => ["expired", "overdue", "due"].includes(billing(a, today)))
     .sort((a, b) => a.paidUntil!.localeCompare(b.paidUntil!));
 }
 
@@ -89,15 +119,25 @@ export function describeEvent(event: AdminEvent) {
   if (event.action === "status")
     return d.to === "suspended"
       ? `suspendeu o acesso de ${event.account}`
-      : d.from === "pending"
+      : d.from === "pending" || d.from === "trial"
         ? `ativou a conta de ${event.account}`
         : `reativou o acesso de ${event.account}`;
+  if (event.action === "signup")
+    return d.reused
+      ? "criou outra conta com um CNPJ que já usou o teste grátis"
+      : `criou a conta e começou o teste grátis, até ${localMoment(String(d.trialEndsAt))}`;
+  if (event.action === "pricing")
+    return `alterou o plano: ${money(d.monthlyFee)} por mês, ${d.trialDays} dias de teste e ${d.graceDays} de tolerância`;
   if (event.action === "payment")
     return `registrou o pagamento de ${event.account} (${date(d.from)} → ${date(d.to)})${d.reactivated ? " e liberou o acesso" : ""}`;
   return `editou a assinatura de ${event.account}: ${money(d.monthlyFee)}, vencimento ${date(d.paidUntil)}`;
 }
 
-// Mesma conta do banco: o pagamento avança um mês a partir do vencimento
+// Quem fez a ação. No cadastro pelo site, foi a própria empresa.
+export const eventAuthor = (event: AdminEvent) =>
+  event.action === "signup" ? event.account : event.admin || "Administrador removido";
+
+// Usado só quando o banco ainda não devolve nextPaidUntil: o pagamento avança um mês a partir do vencimento
 // atual (ou de hoje, se ainda não houver), com o corte de fim de mês do
 // Postgres.
 export const nextPaidUntil = (paidUntil: string | null, today: string) =>
@@ -128,6 +168,17 @@ export const adminCommandSchema = z.discriminatedUnion("kind", [
     monthlyFee: z.number().int().min(0).max(100_000_000),
     paidUntil: day.nullable(),
     notes: z.string().trim().max(1000),
+    // Bloquear sozinha quando o atraso passar da tolerância.
+    autoBlock: z.boolean().optional(),
+    // Prorroga o teste até o fim deste dia; só para contas em teste.
+    trialEndsOn: day.optional(),
+  }),
+  // Condições do plano para os próximos cadastros pelo site.
+  z.object({
+    kind: z.literal("pricing"),
+    monthlyFee: z.number().int().min(0).max(100_000_000),
+    trialDays: z.number().int().min(0).max(60),
+    graceDays: z.number().int().min(0).max(30),
   }),
   // paidUntil é o vencimento que o administrador viu: o banco recusa o
   // pagamento se ele já mudou, então repetir o pedido não cobra duas vezes.

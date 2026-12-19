@@ -7,6 +7,8 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Minus,
+  ChevronLeft,
+  ChevronRight,
   type LucideIcon,
 } from "lucide-react";
 import { money } from "@/lib/domain";
@@ -108,6 +110,7 @@ export function Metric({
   icon: Icon,
   color,
   highlight = false,
+  negative = false,
   trend,
 }: {
   index: number;
@@ -117,10 +120,11 @@ export function Metric({
   icon: LucideIcon;
   color: string;
   highlight?: boolean;
+  negative?: boolean;
   trend?: ReactNode;
 }) {
   return (
-    <article className={`metric ${highlight ? "highlight" : ""}`}>
+    <article className={`metric ${highlight ? "highlight" : ""} ${negative ? "negative" : ""}`}>
       <div className="metric-heading">
         <span>
           <span className="metric-index">
@@ -216,4 +220,62 @@ export function download(name: string, content: string, type: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export const displayDate = (date: string) => date.split("-").reverse().join("/");
+// Abas sublinhadas no topo de um painel ou de uma página.
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+}: {
+  tabs: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="table-tabs" role="group" aria-label={label}>
+      {tabs.map(([key, text]) => (
+        <button
+          key={key}
+          className={value === key ? "active" : ""}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function Pagination({
+  count,
+  page,
+  setPage,
+}: {
+  count: number;
+  page: number;
+  setPage: (p: number) => void;
+}) {
+  return (
+    <div className="pagination">
+      <span>
+        {count <= 10
+          ? `${count} ${count === 1 ? "registro" : "registros"}`
+          : `${page * 10 + 1}–${Math.min(count, page * 10 + 10)} de ${count} registros`}
+      </span>
+      {count > 10 && (
+        <div>
+          <button disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Página anterior">
+            <ChevronLeft size={16} />
+          </button>
+          <span>Página {page + 1}</span>
+          <button disabled={(page + 1) * 10 >= count} onClick={() => setPage(page + 1)} aria-label="Próxima página">
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

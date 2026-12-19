@@ -29,23 +29,35 @@ Em uso local, `localhost`, `127.0.0.1` e `[::1]` são aceitos como origens equiv
 - As tabelas, funções, índices e políticas de acesso já foram criados nesse projeto.
 - `.env.local` contém a URL e a chave **publishable**, sem chave secreta ou `service_role`. A chave publishable é um identificador de projeto; o acesso depende da sessão e das regras no banco.
 - Esse arquivo está ignorado pelo Git. Em outra instalação, copie `.env.example` para `.env.local` e preencha a URL e a chave publishable do painel Supabase.
-- Para uma nova empresa, crie uma conta de e-mail/senha em **Authentication → Users** no Supabase, entre com ela no site e preencha **Configurações → Sua empresa**. Nenhuma senha padrão foi criada. A mensalidade e o acesso de cada conta ficam em **Administração** (veja abaixo).
+- Uma nova empresa cria a própria conta em **/cadastro**, com os mesmos dados de **Configurações → Sua empresa**, e testa o sistema por 3 dias (veja **Cadastro, teste e assinatura**). Criar o usuário em **Authentication → Users** continua funcionando; nesse caso ele aguarda a sua ativação. A mensalidade e o acesso de cada conta ficam em **Administração**.
 - Cada conta vê somente sua própria empresa, produtos e registros. Não há compartilhamento entre logins nem várias empresas no mesmo login nesta versão. A conta `teste@gmail.com` foi vinculada à ItapeExtintores, com os dados disponíveis em seus orçamentos anteriores.
-- Não há cadastro público pela interface. Se não precisar de novos usuários, desative novos cadastros nas configurações de Auth do projeto.
 
 ## Como começar
 
-1. Entre na conta real.
-2. Em **Estoque → Novo produto**, informe código, tipo, capacidade, custo, preço de venda, estoque mínimo e alíquota.
+1. Crie a conta em **/cadastro** ou entre na que já existe.
+2. Em **Estoque → Novo produto**, informe código, tipo, capacidade, custo, preço de venda, estoque mínimo e alíquota. Recargas, manutenções, testes e visitas entram em **Estoque → Serviços**, sem quantidade.
 3. Em **Entrada de estoque**, registre as quantidades, o custo de compra e o fornecedor. O cadastro começa com estoque zero.
 4. Use **Nova venda** para registrar cliente, quantidade, preço e data. A baixa de estoque acontece na mesma transação da venda. Informe o WhatsApp do cliente e mantenha **Agendar lembrete de validade** marcado: os extintores vendidos entram no calendário com vencimento em 12 meses.
    Preencha também as condições de pagamento e, se necessário, as observações. Ao clicar em **Salvar venda e gerar PDF**, o sistema baixa um orçamento numerado com os dados da empresa, cliente, data, todos os produtos, quantidades, valores unitários, subtotais e total e abre a aba **Orçamentos** no menu esquerdo. Nela ficam reunidos os orçamentos de todos os períodos, com busca por cliente ou número e botão **Baixar PDF**. O orçamento preserva os dados da venda mesmo que o cadastro do produto seja alterado depois. Se o download falhar, tente novamente pela aba Orçamentos, sem registrar outra venda.
 5. Em **Validades**, acompanhe quem precisa de contato: o cliente aparece 30 dias antes do vencimento, com **Avisar** (abre o WhatsApp com a mensagem pronta), **Renovar** (registra a recarga e abre o próximo ciclo de 12 meses) e dispensa. Recargas feitas fora do sistema entram por **Registrar validade**.
-6. Lance aluguel, transporte e outros gastos em **Financeiro → Nova despesa**. Não lance a compra de extintores novamente como despesa.
+6. Lance aluguel, transporte e outros gastos em **Financeiro → Nova despesa**. Não lance a compra de extintores novamente como despesa. As parcelas ficam em **Financeiro → A receber** e **A pagar**.
 7. Em **Relatórios**, selecione semana ou mês e use **Imprimir / PDF**. Para gerar PDF, escolha “Salvar como PDF” na janela de impressão.
 8. Em **Configurações**, exporte uma cópia JSON dos registros quando necessário.
 
 Em **Validades**, clique em qualquer dia do calendário para salvar um lembrete, como “Orçamento para cliente X”, com observações opcionais. O calendário funciona mesmo sem validades cadastradas. Quando faltarem **menos de 30 dias**, aparecem uma notificação no site, um contador ao lado de Validades e um alerta junto do lembrete. Lembretes atrasados continuam avisando até clicar em **Concluir**. Na conta real, os lembretes ficam salvos no Supabase; na demonstração, são descartados ao recarregar.
+
+## Clientes, orçamentos, ordens e contas
+
+- **Clientes:** cada nome usado em uma venda vira um cadastro. A ficha reúne documento, endereço, extintores, compras, ordens e o que falta receber.
+- **Orçamento antes da venda:** **Novo orçamento** não mexe no estoque nem no dinheiro. Depois, marque **Cliente aprovou** ou **Cliente recusou**, e use **Registrar venda** ou **Abrir ordem**. O número é o mesmo do começo ao fim.
+- **Pagamento:** à vista, a prazo ou em até 24 parcelas, com datas e valores editáveis. Receber só uma parte deixa o restante em aberto.
+- **Ordem de serviço:** registra os extintores que chegaram e os serviços. Em **Registrar entrega**, informe o nível da manutenção, o selo novo e o teste hidrostático de cada um. A venda é lançada nesse momento, e a ficha do extintor é atualizada.
+- **Cancelar ou devolver:** cancelar é para lançamento feito por engano, e tudo volta como se não tivesse acontecido. Devolver é para o cliente que trouxe itens de volta: conta na data da devolução e abate primeiro as parcelas em aberto.
+- **Ajustar estoque:** corrige a contagem, perdas, avarias e uso próprio. O que falta entra como perda no resultado.
+
+A próxima manutenção é sugerida para 12 meses depois, e o próximo teste hidrostático, para 5 anos. As duas datas podem ser alteradas: confira com as normas e com o responsável técnico.
+
+Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em vendas vira um cliente, e as vendas, compras e despesas antigas entram no financeiro como pagas na própria data.
 
 ## Acompanhamento do negócio
 
@@ -54,13 +66,36 @@ Em **Validades**, clique em qualquer dia do calendário para salvar um lembrete,
 - **Meta de vendas:** defina em **Visão geral → Definir meta**. A barra mostra quanto já entrou, a marca vermelha indica onde as vendas deveriam estar hoje, e o painel calcula quanto falta por dia e onde o mês fecha no ritmo atual. A meta vale do mês escolhido em diante; trocar a meta não altera os meses anteriores.
 - **Previsão de recargas:** em **Validades**, os extintores com validade pendente aparecem por mês de vencimento nos próximos 6 meses, com os já vencidos e não renovados em separado. Informe o **valor médio da recarga** para ver o potencial em reais, e clique em um mês para ver extintores, clientes e potencial.
 
+## Cadastro, teste e assinatura
+
+1. **Cadastro:** em **/cadastro**, a pessoa informa os dados da empresa (os mesmos campos de Configurações), o e-mail de acesso e uma senha. O CNPJ é conferido pelos dígitos verificadores, inclusive no formato com letras. Só o complemento da razão social e o e-mail da empresa são opcionais.
+2. **Confirmação:** com a confirmação de e-mail ligada no Supabase, chega um link que precisa ser aberto no mesmo navegador do cadastro. Em outro navegador, o e-mail é confirmado e a pessoa entra com a senha.
+3. **Teste de 3 dias:** começa no primeiro acesso, com tudo liberado. Um aviso no topo mostra quanto falta, com o botão **Assinar**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
+4. **Fim do teste:** o acesso pausa sozinho. O banco recusa leitura e gravação, mesmo fora do site, e o cliente vê a tela de assinatura com o preço, a contagem do que já cadastrou e o botão do WhatsApp. **Nenhum dado é apagado.**
+5. **Assinatura:** ao receber, use **Administração → Contas → Liberar** (ou **Registrar pagamento**). O acesso volta na hora, com tudo o que foi cadastrado.
+6. **Atraso:** quem se cadastrou pelo site tem bloqueio automático. Passados o vencimento e a tolerância (5 dias), o acesso pausa até você registrar o pagamento. Contas anteriores a esta versão continuam com suspensão só manual; em **Editar assinatura**, a opção **Bloquear sozinha se atrasar** muda isso conta a conta.
+
+O preço, os dias de teste e a tolerância ficam em **Administração → Preço e teste**. Enquanto o preço for zero, as telas mostram "Consulte o valor". O pagamento é combinado pelo WhatsApp e registrado por você: ainda não há cobrança automática por Pix, boleto ou cartão.
+
+**Esqueci minha senha:** o link em **/login** envia um e-mail para criar uma senha nova, que também precisa ser aberto no mesmo navegador do pedido.
+
+### Configurar antes de abrir o cadastro
+
+1. Execute o `database/upgrade.sql` atual no SQL Editor, **antes** de publicar esta versão do site.
+2. Em **Authentication → URL Configuration**, defina o **Site URL** com o endereço do site e adicione em **Redirect URLs** o mesmo endereço com `/auth/callback**` no fim (e `http://127.0.0.1:3000/auth/callback**` para uso local). Os dois asteriscos fazem o link de senha nova, que leva um parâmetro, também ser aceito.
+3. Em **Authentication → Sign In / Providers**, mantenha os novos cadastros (sign-ups) permitidos.
+4. Configure um **SMTP próprio** em Authentication → Emails. O envio de e-mail padrão do Supabase só atende membros da equipe do projeto, com limite muito baixo: sem SMTP, o cliente não recebe o link. A alternativa é desligar **Confirm email**; aí a conta entra direto, sem provar que o e-mail existe, e a recuperação de senha continua dependendo do SMTP.
+5. Se quiser os e-mails em português, traduza os modelos **Confirm signup** e **Reset password** mantendo o link `{{ .ConfirmationURL }}`.
+6. Defina `SUPPORT_WHATSAPP` na hospedagem. Sem ele, o botão de assinar não aparece.
+7. Em **Administração → Preço e teste**, informe a mensalidade.
+
 ## Administração das contas (assinaturas)
 
 A página **/admin** é o painel do dono do sistema. Ela lista todas as contas cadastradas em Authentication, com mensalidade, vencimento, situação e uso, e permite suspender ou reativar o acesso de cada uma.
 
 **Configurar uma vez:**
 
-1. Execute `database/upgrade.sql` no SQL Editor do Supabase. Pode repetir. Na primeira vez, as contas que já existem ficam ativas; as criadas depois aguardam a sua ativação.
+1. Execute `database/upgrade.sql` no SQL Editor do Supabase. Pode repetir. Na primeira vez, as contas que já existem ficam ativas. Depois, quem se cadastra pelo site entra em teste, e quem é criado pelo painel do Supabase aguarda a sua ativação.
 2. No mesmo SQL Editor, torne a sua conta administradora, trocando pelo seu e-mail:
 
    ```sql
@@ -73,12 +108,12 @@ A página **/admin** é o painel do dono do sistema. Ela lista todas as contas c
 
 **No dia a dia:**
 
-- **Novo cliente:** crie o usuário (e-mail e senha) em Authentication → Users. Ele aparece em **Administração → Contas** como **Aguardando ativação** e só entra no sistema depois que você clicar em **Ativar** (ou marcar "Ativar o acesso agora" ao registrar o primeiro pagamento). Em **Editar assinatura**, informe a mensalidade e o vencimento. Assim, mesmo que alguém consiga criar um usuário no Supabase, ele não usa o sistema sem a sua liberação.
+- **Novo cliente:** quem se cadastra pelo site aparece em **Administração → Contas** como **Em teste** e, depois, **Teste encerrado**, com um botão para chamar no WhatsApp. Para dar mais prazo, altere a data do teste em **Editar assinatura**. Um usuário criado em Authentication → Users aparece como **Aguardando ativação** e só entra depois que você clicar em **Ativar**.
 - **Registro de ações:** a Visão geral da administração lista as últimas ativações, suspensões, edições de assinatura e pagamentos, com quem fez e quando.
 - **Pagamento recebido:** use **Registrar pagamento**. O vencimento avança um mês a partir do vencimento atual. Se a conta estiver suspensa, a mesma janela reativa o acesso.
 - **Aviso ao cliente:** 7 dias antes do vencimento, e enquanto estiver vencida, a conta vê no topo do sistema um aviso com a data e o valor. Com `SUPPORT_WHATSAPP` no `.env.local` (seu número com DDD, por exemplo `11987654321`), o aviso e a tela de acesso suspenso ganham um botão que abre uma conversa com você.
 - **Cliente parou de pagar:** clique em **Suspender**. O bloqueio é imediato: ao abrir o sistema, o cliente vê a tela "Acesso suspenso", e o banco recusa leitura e gravação dessa conta, mesmo fora do site. Os dados ficam guardados, e **Reativar** devolve tudo como estava.
-- A suspensão é sempre manual. Contas em atraso aparecem em destaque (visão geral, contador no menu e filtro **Em atraso**), mas nenhuma é bloqueada sozinha.
+- Contas em atraso aparecem em destaque (visão geral, contador no menu e filtro **Em atraso**). Só são bloqueadas sozinhas as que têm **Bloquear sozinha se atrasar** marcado, o padrão de quem se cadastrou pelo site.
 - A **Visão geral** mostra a receita mensal das contas ativas, as contas ativas, em atraso e suspensas, as operações por dia nos últimos 30 dias e as contas mais ativas. O painel mostra contagens de uso de cada cliente, nunca os valores financeiros das empresas.
 - Só quem está em `itape_private.admins` abre o painel; para as demais contas, a página volta ao sistema. Contas de administrador não podem ser suspensas.
 
@@ -92,7 +127,7 @@ A página **/admin** é o painel do dono do sistema. Ela lista todas as contas c
 - Aba Orçamentos com os PDFs das vendas, busca por cliente ou número, numeração por ano, condições de pagamento e observações. Fontes Noto Sans incorporadas preservam acentos e símbolos; licença em `public/fonts/OFL.txt`.
 - Calendário de validades: cada venda agenda o vencimento de 12 meses para o cliente; aviso 30 dias antes na Visão geral, no menu e na barra superior; mensagem pronta no WhatsApp; renovação que reinicia o ciclo.
 - Valores de custo, preço e alíquota preservados em cada venda.
-- Despesas operacionais, composição do resultado e saldo operacional estimado.
+- Despesas operacionais, composição do resultado e dinheiro que entrou e saiu no período.
 - Relatórios semanais (sete dias terminando na data escolhida) e mensais (mês calendário, até hoje no mês atual).
 - Relatórios para imprimir ou salvar em PDF, e exportação de todos os dados em JSON.
 - Layout responsivo, navegação sem recarga, feedback imediato, animações discretas e respeito à preferência de movimento reduzido.
@@ -104,11 +139,11 @@ Os valores monetários são armazenados em centavos inteiros. O custo médio de 
 
 **Resultado estimado = receita de vendas − custo dos itens vendidos − impostos informados − despesas operacionais.**
 
-**Saldo operacional estimado = receita de vendas − compras de estoque − impostos informados − despesas operacionais.**
+**Saldo do período = valores recebidos − valores pagos**, pela data de cada baixa em A receber e A pagar.
 
-Uma compra aumenta o estoque e aparece como saída operacional; seu custo entra no resultado à medida que os produtos são vendidos. Assim, o mesmo gasto não é descontado duas vezes do resultado.
+Uma compra aumenta o estoque; seu custo entra no resultado à medida que os produtos são vendidos, e no saldo quando é paga. Assim, o mesmo gasto não é descontado duas vezes do resultado. Devoluções reduzem a receita na data em que os itens voltaram; perdas e avarias entram como custo.
 
-O saldo operacional assume pagamentos à vista: não representa saldo bancário, contas a pagar/receber ou conciliação. Os impostos dependem das alíquotas inseridas pelo usuário. O estoque mostrado é o saldo atual, mesmo quando o relatório financeiro exibe um período antigo.
+O saldo do período não é o saldo bancário. Os impostos dependem das alíquotas inseridas pelo usuário. O estoque mostrado é o saldo atual, mesmo quando o relatório financeiro exibe um período antigo.
 
 ## Segurança e consistência
 
@@ -121,10 +156,11 @@ O saldo operacional assume pagamentos à vista: não representa saldo bancário,
 - Identificadores de operação tornam a repetição após perda de resposta idempotente.
 - Estoque negativo e edição manual do custo com saldo existente são bloqueados.
 - Data de movimentação não pode anteceder a última movimentação daquele produto.
-- Histórico não tem edição ou exclusão pela interface. Estornos/devoluções ainda não fazem parte desta versão.
+- O histórico não é apagado: cancelar uma venda ou compra desfaz o efeito e mantém o registro, marcado e com o motivo.
 - Cabeçalhos de proteção e ausência de HTML não escapado.
 - Suspensão de conta aplicada no banco: `itape_state`, `apply_command` e as políticas de leitura recusam a conta suspensa. Assinaturas e administradores ficam em esquema privado, alterados só por funções que conferem o administrador.
-- Conta nova sem acesso até o administrador ativar; toda ação do administrador fica registrada em `itape_private.admin_events`.
+- Conta criada fora do site sem acesso até o administrador ativar. O teste grátis só é concedido pelo banco, uma vez por CNPJ, e seu fim é conferido pelo relógio do banco a cada leitura e gravação. Toda ação do administrador fica registrada em `itape_private.admin_events`.
+- Limite de cadastros: 10 por IP e 4 por e-mail a cada hora. A recuperação de senha, e o cadastro quando a confirmação de e-mail está ligada, dão a mesma resposta para e-mail com ou sem conta, para não revelar quem é cliente.
 - Limite de tentativas de login: 8 senhas erradas por e-mail e 40 por IP a cada 15 minutos, barradas antes de chegar ao Supabase. O limite por IP usa o `X-Forwarded-For` da hospedagem; sem proxy na frente, vale só o limite por e-mail. Os contadores ficam na memória do servidor (um processo).
 - Corpo das requisições lido com limite de tamanho, mesmo sem `Content-Length`.
 - Janela de dados: ao abrir e a cada registro salvo, a tela recebe só o mês atual e o anterior (movimentações e despesas), as validades e lembretes pendentes e os totais da conta (`itape_snapshot`). Meses anteriores (`itape_history`), a lista de orçamentos (`itape_quotations`, 10 por página) e a exportação (mês a mês) vêm só quando a tela pede. Assim as respostas não crescem com o histórico e ficam abaixo do limite de 4,5 MB da Vercel. As validades pendentes (até um ano de vendas) são a maior parte: cerca de 1,8 MB para uma loja com 15 vendas por dia.
@@ -133,8 +169,8 @@ O saldo operacional assume pagamentos à vista: não representa saldo bancário,
 
 ### O que só pode ser feito no painel do Supabase
 
-- **Cadastros:** nas configurações de Authentication, desative novos cadastros (sign-ups).
-- **Senhas:** também em Authentication, exija senha mínima de 10 caracteres e ligue a proteção contra senhas vazadas, se o seu plano oferecer.
+- **Cadastros:** precisam ficar permitidos para o teste grátis funcionar. Uma conta criada direto na API do Supabase, sem passar pelo site, não ganha nada além do mesmo teste. Se o cadastro for alvo de abuso, ligue o CAPTCHA do Auth; o formulário ainda precisaria ser adaptado a ele.
+- **Senhas:** também em Authentication, exija senha mínima de 8 caracteres ou mais (o cadastro pede pelo menos 8; um mínimo maior no Supabase também vale e é avisado na tela) e ligue a proteção contra senhas vazadas, se o seu plano oferecer.
 - **Limites de acesso (rate limits) do Auth:** o login passa pelo servidor do site, então o Supabase vê todos os visitantes com o mesmo IP. Confira se o limite de entradas comporta o seu número de clientes.
 - **Backups:** confirme os backups do seu plano; dados de clientes pagantes pedem backup diário.
 - **Security Advisor:** rode depois de cada `upgrade.sql`.
@@ -147,7 +183,7 @@ O salvamento depende da conexão com o Supabase. A interface responde imediatame
 
 `database/schema.sql` documenta a instalação em um banco novo. **Não execute novamente no projeto já configurado**: os objetos já existem. `database/hardening-existing-trigger.sql` registra a restrição aplicada à função preexistente de RLS automático.
 
-`database/upgrade.sql` é a atualização cumulativa do banco: remessas com vários produtos, o calendário de validades, o controle de assinaturas com o painel do administrador, a meta de vendas e o valor médio da recarga. **Execute no SQL Editor** do projeto já configurado (em um banco novo, depois do `schema.sql`). Pode ser executado mais de uma vez: cria só o que falta (a tabela `itape_validities`, com RLS de leitura pelo dono) e substitui `itape_state` e `itape_private.apply_command` pela versão atual, sem remover tabelas, políticas ou dados. Enquanto não for aplicado, o sistema segue funcionando como antes: a página **Validades** mostra o aviso de atualização, a venda não oferece o lembrete e remessas com vários produtos são recusadas com uma mensagem que indica este arquivo. `database/multi-item-batch.sql` foi incorporado a ele e hoje não faz nada.
+`database/upgrade.sql` é a atualização cumulativa do banco: remessas com vários produtos, o calendário de validades, o controle de assinaturas com o painel do administrador, a meta de vendas, o valor médio da recarga, o cadastro pelo site com teste grátis, o preço do plano, o bloqueio automático por atraso, e os clientes, orçamentos, contas e ordens de serviço. **Execute no SQL Editor** do projeto já configurado (em um banco novo, depois do `schema.sql`). Pode ser executado mais de uma vez: cria só o que falta (a tabela `itape_validities`, com RLS de leitura pelo dono) e substitui `itape_state` e `itape_private.apply_command` pela versão atual, sem remover tabelas, políticas ou dados. Enquanto não for aplicado, o sistema segue funcionando como antes: a página **Validades** mostra o aviso de atualização, a venda não oferece o lembrete e remessas com vários produtos são recusadas com uma mensagem que indica este arquivo. `database/multi-item-batch.sql` foi incorporado a ele e hoje não faz nada.
 
 `database/verify.sql` roda os testes de integração com uma conta sintética e desfaz tudo ao final; depois do `upgrade.sql`, deve responder com `PASS`.
 
@@ -166,16 +202,22 @@ As verificações executadas estão em `VALIDACAO.md`.
 ```text
 src/app/                 Rotas Next.js, login e API
 src/app/admin/           Painel do administrador (contas e assinaturas)
+src/app/cadastro/        Criação de conta com os dados da empresa
+src/app/auth/callback/   Retorno dos links enviados por e-mail
 src/components/          Interface, formulários e gráfico
 src/lib/domain.ts        Regras compartilhadas e dados de demonstração
+src/lib/apply.ts         Efeito de cada operação (demonstração e resposta imediata)
+src/lib/search.ts        Listas e fichas na demonstração
 src/lib/insights.ts      Comparação de períodos, meta e previsão de recargas
+src/lib/signup.ts        Regras do cadastro, CNPJ e plano
+src/lib/subscription.ts  Teste grátis e situação da assinatura
 src/lib/supabase.ts      Cliente Supabase no servidor
 src/proxy.ts             Renovação da sessão
 database/                Estrutura SQL e verificação transacional
 tests/                   Testes das regras de estoque/financeiro
 ```
 
-Para uma loja pequena, os registros da conta são carregados de uma só vez, permitindo filtros e navegação imediatos. Com um histórico muito grande, o próximo passo é paginação e agregação dos relatórios no banco. A cópia JSON é exportação de dados, não restauração automática; backups do Supabase dependem da configuração/plano do projeto.
+A cópia JSON é exportação de dados, não restauração automática; backups do Supabase dependem da configuração/plano do projeto.
 
 ## Referências técnicas
 

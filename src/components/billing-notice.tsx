@@ -11,12 +11,15 @@ const display = (date: string) => date.split("-").reverse().join("/");
 // vencida, até o dia seguinte.
 export default function BillingNotice({
   paidUntil,
+  blocksOn,
   monthlyFee,
   now,
   support,
   email,
 }: {
   paidUntil: string | null;
+  // Primeiro dia sem acesso, nas contas com bloqueio automático.
+  blocksOn: string | null;
   monthlyFee: number;
   now: string;
   support: string | null;
@@ -63,9 +66,11 @@ export default function BillingNotice({
         <p>
           Vencimento em {display(paidUntil!)}
           {monthlyFee ? ` · ${money(monthlyFee)}` : ""}.{" "}
-          {overdue
-            ? "Regularize o pagamento para manter o acesso ao sistema."
-            : "Pague até a data para seguir usando o sistema sem interrupção."}
+          {blocksOn
+            ? `Sem o pagamento, o acesso pausa em ${display(blocksOn)}.`
+            : overdue
+              ? "Regularize o pagamento para manter o acesso ao sistema."
+              : "Pague até a data para seguir usando o sistema sem interrupção."}
         </p>
       </div>
       {support && (

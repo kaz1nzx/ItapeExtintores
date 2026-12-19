@@ -78,7 +78,8 @@ test("telefone: a regra do campo é válida no navegador e igual à do servidor"
 });
 
 test("formulário inválido mostra mensagem em português, não o detalhe do validador", async () => {
-  const { applyCommand, emptyStore } = await import("../src/lib/domain");
+  const { applyCommand } = await import("../src/lib/apply");
+  const { emptyStore } = await import("../src/lib/domain");
   const user = { id: "u", name: "Adm", role: "admin" as const };
   const expense = { kind: "expense", description: "   ", amount: 100, date: "2026-01-10" };
   assert.throws(() => applyCommand(emptyStore(), expense, user, "x"), (e: Error) =>

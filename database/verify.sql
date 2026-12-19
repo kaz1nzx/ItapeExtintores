@@ -276,5 +276,224 @@ begin
   execute 'reset role';
 end;
 $$;
-select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search' as verification;
+-- Website signup: the company comes from the form and a free trial starts once.
+select set_config('itape.test_trial', gen_random_uuid()::text, true);
+select set_config('itape.test_copycat', gen_random_uuid()::text, true);
+insert into auth.users(id, aud, role, email, raw_user_meta_data)
+select x.id::uuid, 'authenticated', 'authenticated', x.label || x.id || '@example.invalid',
+  jsonb_build_object('company', jsonb_build_object('name',' Extintores Teste ','suffix','Ltda','cnpj',x.cnpj,'address','Rua A, 1','city','São Paulo','email','','contact','Ana','phone','(11) 98888-7777'))
+from (values (current_setting('itape.test_trial'), 'itape-trial-test-', '12.ABC.345/01DE-35'), (current_setting('itape.test_copycat'), 'itape-copycat-test-', '12abc34501de35')) as x(id, label, cnpj);
+do $$
+declare
+  trial uuid := current_setting('itape.test_trial')::uuid;
+  copycat uuid := current_setting('itape.test_copycat')::uuid;
+  fresh uuid := current_setting('itape.test_new')::uuid;
+  admin uuid := current_setting('itape.test_admin')::uuid;
+  local_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  a jsonb;
+  o jsonb;
+  account jsonb;
+  plan public.itape_plan%rowtype;
+  first_end timestamptz;
+  blocked boolean;
+  as_trial text := jsonb_build_object('sub', trial, 'role', 'authenticated', 'email', 'trial@example.invalid')::text;
+  as_admin text := jsonb_build_object('sub', admin, 'role', 'authenticated')::text;
+begin
+  -- Known terms for the checks below; rolled back with everything else.
+  update public.itape_plan set monthly_fee = 9900, trial_days = 3, grace_days = 5;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', as_trial, true);
+  if public.itape_access()->>'status' <> 'pending' then raise exception 'Test failed: trial starts only on first access'; end if;
+  a := public.itape_start_trial();
+  if not a @> '{"active": true, "status": "trial", "trialReused": false, "monthlyFee": 9900}'::jsonb then raise exception 'Test failed: trial start %', a; end if;
+  first_end := (a->>'trialEndsAt')::timestamptz;
+  if first_end <> now() + interval '3 days' then raise exception 'Test failed: trial length'; end if;
+  if public.itape_state()->'company'->>'name' <> 'Extintores Teste' then raise exception 'Test failed: signup company saved'; end if;
+  perform public.itape_command(jsonb_build_object('kind','product','name','Trial product','sku','TRIAL-1','type','Pó ABC','capacity','4 kg','cost',5000,'price',9000,'tax',0,'minimum',1), gen_random_uuid(), 0);
+  a := public.itape_start_trial();
+  if (a->>'trialEndsAt')::timestamptz <> first_end then raise exception 'Test failed: trial restarted'; end if;
+  blocked := false;
+  begin perform 1 from itape_private.subscriptions; exception when insufficient_privilege then blocked := true; end;
+  if not blocked then raise exception 'Test failed: subscriptions readable'; end if;
+  blocked := false;
+  begin perform itape_private.account_state(admin); exception when insufficient_privilege then blocked := true; end;
+  if not blocked then raise exception 'Test failed: other account state readable'; end if;
+  blocked := false;
+  begin update public.itape_plan set trial_days = 60; exception when insufficient_privilege then blocked := true; end;
+  if not blocked then raise exception 'Test failed: plan writable by a client'; end if;
+  blocked := false;
+  begin perform public.itape_admin_command('{"kind":"pricing","monthlyFee":0,"trialDays":60,"graceDays":30}'); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: pricing changed by a client'; end if;
+  -- Same company, another login: no second trial.
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', copycat, 'role', 'authenticated')::text, true);
+  a := public.itape_start_trial();
+  if not a @> '{"active": false, "status": "trial_expired", "trialReused": true}'::jsonb then raise exception 'Test failed: repeated trial %', a; end if;
+  execute 'reset role';
+
+  -- The trial ends: no reading, no writing, nothing deleted.
+  update itape_private.subscriptions set trial_ends_at = now() - interval '1 second' where owner_id = trial;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', as_trial, true);
+  a := public.itape_start_trial();
+  if not a @> '{"active": false, "status": "trial_expired", "company": "Extintores Teste", "stored": {"products": 1, "sales": 0}}'::jsonb then raise exception 'Test failed: trial end %', a; end if;
+  if exists(select 1 from public.itape_products) then raise exception 'Test failed: expired trial read a table'; end if;
+  blocked := false;
+  begin perform public.itape_snapshot(); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: expired trial read'; end if;
+  blocked := false;
+  begin perform public.itape_apply(jsonb_build_object('kind','recharge_price','amount',100), gen_random_uuid(), 1); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: expired trial wrote'; end if;
+
+  -- The admin sees the lead, may extend the trial, and a payment subscribes it.
+  perform set_config('request.jwt.claims', as_admin, true);
+  o := public.itape_admin_overview();
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if not account @> '{"state": "trial_expired", "autoBlock": true, "contact": "Ana", "phone": "(11) 98888-7777", "products": 1}'::jsonb then raise exception 'Test failed: admin lead %', account; end if;
+  if not exists(select 1 from jsonb_array_elements(o->'events') e where e->>'action' = 'signup' and e->>'account' = 'Extintores Teste') then raise exception 'Test failed: signup event'; end if;
+  o := public.itape_admin_command(jsonb_build_object('kind','plan','accountId',trial,'monthlyFee',9900,'paidUntil',null,'notes','','trialEndsOn',local_today + 2));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if account->>'state' <> 'trial' or ((account->>'trialEndsAt')::timestamptz at time zone 'America/Sao_Paulo')::date <> local_today + 2 then raise exception 'Test failed: trial extension %', account; end if;
+  if (account->>'nextPaidUntil')::date <> (local_today + 2 + interval '1 month')::date then raise exception 'Test failed: paying during the trial keeps its days'; end if;
+  o := public.itape_admin_command('{"kind":"pricing","monthlyFee":12900,"trialDays":7,"graceDays":2}');
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if (account->>'monthlyFee')::int <> 12900 or not o->'plan' @> '{"monthlyFee": 12900, "trialDays": 7, "graceDays": 2}'::jsonb then raise exception 'Test failed: pricing'; end if;
+  blocked := false;
+  begin perform public.itape_admin_command('{"kind":"pricing","monthlyFee":100,"trialDays":61,"graceDays":2}'); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: oversized trial accepted'; end if;
+  o := public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',null,'reactivate',true));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if account->>'state' <> 'active' or (account->>'paidUntil')::date <> (local_today + 2 + interval '1 month')::date then raise exception 'Test failed: subscription after trial %', account; end if;
+  perform set_config('request.jwt.claims', as_trial, true);
+  if jsonb_array_length(public.itape_snapshot()->'products') <> 1 then raise exception 'Test failed: trial data back after subscribing'; end if;
+  execute 'reset role';
+
+  -- Late payment: tolerance first, then blocked alone; paying restarts today.
+  update itape_private.subscriptions set paid_until = local_today - 2 where owner_id = trial;
+  execute 'set local role authenticated';
+  if not public.itape_access() @> jsonb_build_object('active', true, 'status', 'active', 'blocksOn', local_today + 1) then raise exception 'Test failed: tolerance %', public.itape_access(); end if;
+  execute 'reset role';
+  update itape_private.subscriptions set paid_until = local_today - 40 where owner_id = trial;
+  execute 'set local role authenticated';
+  if not public.itape_access() @> '{"active": false, "status": "expired"}'::jsonb then raise exception 'Test failed: automatic block'; end if;
+  perform set_config('request.jwt.claims', as_admin, true);
+  o := public.itape_admin_command(jsonb_build_object('kind','payment','accountId',trial,'paidUntil',local_today - 40,'reactivate',false));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = trial::text;
+  if account->>'state' <> 'active' or (account->>'paidUntil')::date <> (local_today + interval '1 month')::date then raise exception 'Test failed: payment after the block'; end if;
+  -- Accounts the admin created keep the manual rule, however late.
+  o := public.itape_admin_command(jsonb_build_object('kind','plan','accountId',fresh,'monthlyFee',9900,'paidUntil',local_today - 200,'notes',''));
+  select x into account from jsonb_array_elements(o->'accounts') x where x->>'id' = fresh::text;
+  if account->>'state' <> 'active' or (account->>'autoBlock')::boolean then raise exception 'Test failed: manual account blocked alone'; end if;
+  -- A login created in the dashboard, without company data, gets no trial.
+  execute 'reset role';
+  delete from itape_private.subscriptions where owner_id = fresh;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', fresh, 'role', 'authenticated')::text, true);
+  if public.itape_start_trial()->>'status' <> 'pending' then raise exception 'Test failed: trial without signup data'; end if;
+  execute 'reset role';
+  execute 'set local role anon';
+  if (select trial_days from public.itape_plan) <> 7 then raise exception 'Test failed: public plan'; end if;
+  blocked := false;
+  begin perform public.itape_start_trial(); exception when insufficient_privilege then blocked := true; end;
+  if not blocked then raise exception 'Test failed: anonymous trial'; end if;
+  execute 'reset role';
+end;
+$$;
+-- Complete store: customers, services, quotes, bills, returns, cancellation,
+-- adjustments, units and service orders.
+do $$
+declare
+  shop uuid := gen_random_uuid();
+  rival uuid := gen_random_uuid();
+  as_shop text;
+  as_rival text;
+  p uuid := gen_random_uuid();
+  recharge uuid := gen_random_uuid();
+  sale uuid := gen_random_uuid();
+  quote uuid := gen_random_uuid();
+  ord uuid := gen_random_uuid();
+  unit uuid := gen_random_uuid();
+  buyer uuid;
+  line uuid;
+  bill uuid;
+  d text := (now() at time zone 'America/Sao_Paulo')::date::text;
+  s jsonb;
+  blocked boolean;
+begin
+  insert into auth.users(id, aud, role, email) values
+    (shop, 'authenticated', 'authenticated', 'itape-shop-' || shop || '@example.invalid'),
+    (rival, 'authenticated', 'authenticated', 'itape-rival-' || rival || '@example.invalid');
+  insert into itape_private.subscriptions(owner_id, status) values (shop, 'active'), (rival, 'active')
+    on conflict (owner_id) do update set status = 'active';
+  as_shop := jsonb_build_object('sub', shop, 'role', 'authenticated')::text;
+  as_rival := jsonb_build_object('sub', rival, 'role', 'authenticated')::text;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', as_shop, true);
+
+  -- A service is sold without stock.
+  perform public.itape_apply(jsonb_build_object('kind','product','name','Extinguisher','sku','E-1','type','Pó ABC','capacity','4 kg','cost',6000,'price',11000,'tax',0,'minimum',0), p, 0);
+  perform public.itape_apply(jsonb_build_object('kind','product','name','Recharge','sku','S-1','type','Recarga','capacity','','cost',0,'price',5500,'tax',0,'minimum',0,'service',true), recharge, 1);
+  perform public.itape_apply(jsonb_build_object('kind','batch','operation','purchase','date',d,'party','Factory','items',jsonb_build_array(jsonb_build_object('productId',p,'quantity',10,'unitPrice',6000)),
+    'payment',jsonb_build_object('method','boleto','installments',jsonb_build_array(jsonb_build_object('dueDate',(d::date+30)::text,'amount',60000,'paid',false)))), gen_random_uuid(), 2);
+  if not exists(select 1 from public.itape_bills where direction = 'out' and status = 'open' and amount = 60000) then raise exception 'Test failed: payable bill'; end if;
+  s := public.itape_apply(jsonb_build_object('kind','batch','operation','sale','date',d,'party','New client','quotation',jsonb_build_object('paymentTerms','x','notes',''),
+    'items',jsonb_build_array(jsonb_build_object('productId',p,'quantity',2,'unitPrice',11000),jsonb_build_object('productId',recharge,'quantity',1,'unitPrice',5500)),
+    'payment',jsonb_build_object('method','pix','installments',jsonb_build_array(jsonb_build_object('dueDate',d,'amount',7500,'paid',true),jsonb_build_object('dueDate',(d::date+30)::text,'amount',20000,'paid',false)))), sale, 3);
+  if (select stock from public.itape_products where id = p) <> 8 or (select stock from public.itape_products where id = recharge) <> 0 then raise exception 'Test failed: service moved stock'; end if;
+  select id into buyer from public.itape_customers where name = 'New client';
+  if buyer is null or (select count(*) from public.itape_bills where operation_id = sale and customer_id = buyer) <> 2 then raise exception 'Test failed: customer created with the sale'; end if;
+  blocked := false;
+  begin
+    perform public.itape_apply(jsonb_build_object('kind','batch','operation','sale','date',d,'party','New client','items',jsonb_build_array(jsonb_build_object('productId',p,'quantity',1,'unitPrice',11000)),
+      'payment',jsonb_build_object('method','pix','installments',jsonb_build_array(jsonb_build_object('dueDate',d,'amount',1,'paid',true)))), gen_random_uuid(), 4);
+  exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: installments that do not add up'; end if;
+
+  -- A return restores stock and reduces what is still owed.
+  select id into line from public.itape_movements where operation_id = sale and product_id = p;
+  perform public.itape_apply(jsonb_build_object('kind','sale_return','operationId',sale,'date',d,'restock',true,'reason','','items',jsonb_build_array(jsonb_build_object('movementId',line,'quantity',1))), gen_random_uuid(), 4);
+  if (select stock from public.itape_products where id = p) <> 9 or (select sum(amount) from public.itape_bills where operation_id = sale and direction = 'in' and status = 'open') <> 9000 then raise exception 'Test failed: return'; end if;
+  blocked := false;
+  begin perform public.itape_apply(jsonb_build_object('kind','sale_return','operationId',sale,'date',d,'restock',true,'reason','','items',jsonb_build_array(jsonb_build_object('movementId',line,'quantity',2))), gen_random_uuid(), 5); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: returned more than sold'; end if;
+
+  -- A quote changes nothing until it is sold; a unit goes through an order.
+  perform public.itape_apply(jsonb_build_object('kind','quote','party','New client','customerId',buyer,'date',d,'validUntil',(d::date+15)::text,'paymentTerms','PIX','notes','','items',jsonb_build_array(jsonb_build_object('productId',recharge,'quantity',1,'unitPrice',5500))), quote, 5);
+  if (select status from public.itape_quotations where id = quote) <> 'open' or exists(select 1 from public.itape_bills where operation_id = quote) then raise exception 'Test failed: quote'; end if;
+  perform public.itape_apply(jsonb_build_object('kind','quote_status','quotationId',quote,'status','approved'), gen_random_uuid(), 6);
+  perform public.itape_apply(jsonb_build_object('kind','quote_sell','quotationId',quote,'date',d,'track',false,'payment',jsonb_build_object('method','cash','installments',jsonb_build_array(jsonb_build_object('dueDate',d,'amount',5500,'paid',true)))), gen_random_uuid(), 7);
+  if (select status from public.itape_quotations where id = quote) <> 'sold' or (select count(*) from public.itape_bills where operation_id = quote and status = 'paid') <> 1 then raise exception 'Test failed: approved quote sold'; end if;
+
+  -- Another shop sees and changes none of it.
+  perform set_config('request.jwt.claims', as_rival, true);
+  if exists(select 1 from public.itape_customers) or exists(select 1 from public.itape_bills) then raise exception 'Test failed: store isolation'; end if;
+  blocked := false;
+  begin perform public.itape_customer(buyer); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: rival read a customer'; end if;
+
+  -- The sale can be undone, with its bills.
+  perform set_config('request.jwt.claims', as_shop, true);
+  perform public.itape_apply(jsonb_build_object('kind','operation_cancel','operationId',quote,'reason','Mistake'), gen_random_uuid(), 8);
+  if exists(select 1 from public.itape_bills where operation_id = quote and status <> 'cancelled') or not exists(select 1 from public.itape_movements where operation_id = quote and cancelled_at is not null) then raise exception 'Test failed: cancellation'; end if;
+
+  -- Service order: the delivery registers the sale and updates the unit.
+  perform public.itape_apply(jsonb_build_object('kind','unit','customerId',buyer,'type','Pó ABC','capacity','4 kg','serial','AB-1','brand','','madeYear',null,'seal','SL-1','location','','lastService',null,'nextService',null,'lastHydro',null,'nextHydro',null,'notes',''), unit, 9);
+  perform public.itape_apply(jsonb_build_object('kind','order','party','New client','customerId',buyer,'date',d,'promisedOn',null,'technician','','notes','','unitIds',jsonb_build_array(unit),'items',jsonb_build_array(jsonb_build_object('productId',recharge,'quantity',1,'unitPrice',5500))), ord, 10);
+  if (select status from public.itape_orders where id = ord) <> 'open' then raise exception 'Test failed: service order'; end if;
+  perform public.itape_apply(jsonb_build_object('kind','order_finish','orderId',ord,'date',d,'units',jsonb_build_array(jsonb_build_object('unitId',unit,'level',3,'seal','SL-2','result','approved','hydro',true,'nextHydro',(d::date + interval '5 years')::date::text)),
+    'payment',jsonb_build_object('method','pix','installments',jsonb_build_array(jsonb_build_object('dueDate',(d::date+7)::text,'amount',5500,'paid',false)))), gen_random_uuid(), 11);
+  if (select status from public.itape_orders where id = ord) <> 'done' or (select seal from public.itape_units where id = unit) <> 'SL-2' then raise exception 'Test failed: service order delivery'; end if;
+
+  -- Receiving part of a bill leaves the rest open. Stock count adjustment.
+  select id into bill from public.itape_bills where amount = 5500 and status = 'open';
+  perform public.itape_apply(jsonb_build_object('kind','bill_pay','billId',bill,'amount',2000,'date',d,'method','cash'), gen_random_uuid(), 12);
+  if (select sum(amount) from public.itape_bills where description = (select description from public.itape_bills where id = bill) and status = 'open') <> 3500 then raise exception 'Test failed: partial payment'; end if;
+  perform public.itape_apply(jsonb_build_object('kind','adjustment','productId',p,'delta',-2,'reason','Count','notes',''), gen_random_uuid(), 13);
+  if (select stock from public.itape_products where id = p) <> 7 then raise exception 'Test failed: stock adjustment'; end if;
+  blocked := false;
+  begin update public.itape_bills set status = 'paid' where id = bill; exception when insufficient_privilege then blocked := true; end;
+  if not blocked then raise exception 'Test failed: direct bill update accepted'; end if;
+  execute 'reset role';
+end;
+$$;
+select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search, website signup, single trial per company, trial expiry keeps data, trial extension, plan pricing, automatic block after tolerance, services without stock, customers, installments, returns, quotes, cancellation, service orders, units, partial payment, stock adjustment' as verification;
 rollback;

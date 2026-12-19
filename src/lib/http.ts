@@ -71,3 +71,30 @@ export function clientIp(request: Request) {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return forwarded || request.headers.get("x-real-ip")?.trim() || null;
 }
+
+// Corpo JSON de um formulário público: origem, tamanho e formato conferidos.
+// Devolve a resposta de erro pronta quando algo não passa.
+export async function readForm(
+  request: Request,
+  limit = 8192,
+): Promise<{ value: unknown } | { failure: Response }> {
+  try {
+    sameOrigin(request);
+  } catch {
+    return { failure: json({ error: "Origem não autorizada." }, 403) };
+  }
+  const raw = await readBody(request, limit);
+  if (raw === null)
+    return { failure: json({ error: "Solicitação muito grande." }, 413) };
+  try {
+    return { value: JSON.parse(raw) };
+  } catch {
+    return { failure: json({ error: "Solicitação inválida." }, 400) };
+  }
+}
+export const tooMany = (what: string, seconds: number) =>
+  json(
+    { error: `Muitas tentativas de ${what}. Aguarde ${Math.ceil(seconds / 60)} min e tente de novo.` },
+    429,
+    { "Retry-After": String(seconds) },
+  );

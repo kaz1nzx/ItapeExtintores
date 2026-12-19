@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyCommand, commandSchema, emptyStore, reminderNeedsAttention, withDefaults, type Store, type User } from "../src/lib/domain";
+import { applyCommand } from "../src/lib/apply";
+import { commandSchema, emptyStore, reminderNeedsAttention, withDefaults, type Store, type User } from "../src/lib/domain";
 
 const user: User = { id: "owner", name: "Administrador", role: "admin" };
 const command = { kind: "reminder", title: "  Orçamento para cliente X  ", notes: "  Confirmar medidas  ", date: "2028-10-21" };

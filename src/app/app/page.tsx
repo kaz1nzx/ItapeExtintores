@@ -2,8 +2,10 @@ import { redirect } from "next/navigation";
 import { configured, supabase } from "@/lib/supabase";
 import Workspace from "@/components/workspace";
 import Suspended from "@/components/suspended";
+import Paywall from "@/components/paywall";
 import { missingFunction, supportNumber } from "@/lib/admin";
 import type { Store } from "@/lib/domain";
+import { NO_SUBSCRIPTION, type Access } from "@/lib/subscription";
 export const dynamic = "force-dynamic";
 export default async function Page() {
   if (!configured()) redirect("/login");
@@ -24,9 +26,19 @@ export default async function Page() {
   );
   // Sem database/upgrade.sql a função ainda não existe e a conta segue como
   // antes: ativa e sem painel de administração.
-  const { data: access, error: accessError } = await client.rpc("itape_access");
+  const { data, error: accessError } = await client.rpc("itape_access");
   if (accessError && !missingFunction(accessError)) return unavailable;
+  let access = data as Access | null;
+  // Primeiro acesso de quem se cadastrou pelo site: grava a empresa e começa o
+  // teste. Repetir não reinicia os dias.
+  if (access?.status === "pending" && auth.user.user_metadata?.company) {
+    const started = await client.rpc("itape_start_trial");
+    if (started.error && !missingFunction(started.error)) return unavailable;
+    access = (started.data as Access | null) ?? access;
+  }
   const support = supportNumber(process.env.SUPPORT_WHATSAPP);
+  if (access?.active === false && (access.status === "trial_expired" || access.status === "expired"))
+    return <Paywall access={access} email={auth.user.email ?? ""} support={support} />;
   if (access?.active === false)
     return (
       <Suspended
@@ -37,18 +49,15 @@ export default async function Page() {
     );
   // Janela de dados (mês atual e anterior); sem a atualização do banco, o
   // estado completo, como antes.
-  let { data, error } = await client.rpc("itape_snapshot");
-  if (error && missingFunction(error))
-    ({ data, error } = await client.rpc("itape_state"));
-  if (error) return unavailable;
+  let store = await client.rpc("itape_snapshot");
+  if (store.error && missingFunction(store.error))
+    store = await client.rpc("itape_state");
+  if (store.error) return unavailable;
   return (
     <Workspace
-      initial={data as Store}
+      initial={store.data as Store}
       admin={access?.admin === true}
-      subscription={{
-        paidUntil: access?.paidUntil ?? null,
-        monthlyFee: access?.monthlyFee ?? 0,
-      }}
+      subscription={access ?? NO_SUBSCRIPTION}
       support={support}
       user={{
         id: auth.user.id,
