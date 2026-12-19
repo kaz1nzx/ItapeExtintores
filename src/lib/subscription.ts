@@ -46,6 +46,9 @@ export const localMoment = (timestamp: string) =>
 
 export const trialOver = (trialEndsAt: string, now = Date.now()) =>
   Date.parse(trialEndsAt) <= now;
+// O aviso do teste aparece na véspera e no último dia.
+export const trialEnding = (trialEndsAt: string, today: string) =>
+  daysBetween(today, localDay(trialEndsAt)) <= 1;
 // "termina hoje às 14:30", "termina amanhã às 14:30" ou "termina em 3 dias".
 export function trialLabel(trialEndsAt: string, today: string) {
   const days = daysBetween(today, localDay(trialEndsAt));

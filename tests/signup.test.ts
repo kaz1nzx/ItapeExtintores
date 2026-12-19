@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { safeNext, signupError, signupProblem, signupSchema } from "../src/lib/signup";
 import { formatCnpj, formatDocument, validCnpj, validCpf, validDocument } from "../src/lib/document";
-import { localMoment, trialLabel, trialOver } from "../src/lib/subscription";
+import { localMoment, trialEnding, trialLabel, trialOver } from "../src/lib/subscription";
 import { readForm } from "../src/lib/http";
 
 const signup = {
@@ -99,4 +99,13 @@ test("CPF: dígitos verificadores, repetidos e formato pelo tamanho", () => {
   assert.equal(formatDocument("52998224725"), "529.982.247-25");
   assert.equal(formatDocument("11222333000181"), "11.222.333/0001-81");
   assert.equal(formatDocument(""), "");
+});
+
+test("aviso do teste: só na véspera e no último dia, pelo horário de Brasília", () => {
+  // 01:00 UTC do dia 28 ainda é dia 27 em São Paulo.
+  const ends = "2026-09-28T01:00:00Z";
+  assert.equal(trialEnding(ends, "2026-09-24"), false);
+  assert.equal(trialEnding(ends, "2026-09-25"), false);
+  assert.equal(trialEnding(ends, "2026-09-26"), true);
+  assert.equal(trialEnding(ends, "2026-09-27"), true);
 });

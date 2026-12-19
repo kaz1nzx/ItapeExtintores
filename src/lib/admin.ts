@@ -191,12 +191,13 @@ export const adminCommandSchema = z.discriminatedUnion("kind", [
 ]);
 export type AdminCommand = z.infer<typeof adminCommandSchema>;
 
-// Aviso da mensalidade para o próprio cliente, a partir de BILLING_ALERT_DAYS
-// antes do vencimento e enquanto ele estiver vencido.
+// Aviso da mensalidade para o próprio cliente: de 3 dias antes do vencimento em
+// diante. O painel do administrador avisa antes (BILLING_ALERT_DAYS).
+const CLIENT_ALERT_DAYS = 3;
 export function subscriptionNotice(paidUntil: string | null, today: string) {
   if (!paidUntil) return null;
   const days = daysBetween(today, paidUntil);
-  return days > BILLING_ALERT_DAYS ? null : { days, overdue: days < 0 };
+  return days > CLIENT_ALERT_DAYS ? null : { days, overdue: days < 0 };
 }
 // WhatsApp de suporte (SUPPORT_WHATSAPP). Número com DDD ganha o código do
 // Brasil; qualquer outra coisa desliga o botão em vez de abrir um link errado.

@@ -132,8 +132,8 @@ test("comandos de meta e valor da recarga atualizam as preferências", () => {
 
 test("aviso da mensalidade: 7 dias antes, no dia e enquanto vencida", () => {
   assert.equal(subscriptionNotice(null, "2026-09-24"), null);
-  assert.equal(subscriptionNotice("2026-10-02", "2026-09-24"), null);
-  assert.deepEqual(subscriptionNotice("2026-10-01", "2026-09-24"), { days: 7, overdue: false });
+  assert.equal(subscriptionNotice("2026-09-28", "2026-09-24"), null);
+  assert.deepEqual(subscriptionNotice("2026-09-27", "2026-09-24"), { days: 3, overdue: false });
   assert.deepEqual(subscriptionNotice("2026-09-24", "2026-09-24"), { days: 0, overdue: false });
   assert.deepEqual(subscriptionNotice("2026-09-20", "2026-09-24"), { days: -4, overdue: true });
 });

@@ -93,7 +93,7 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 
 ## Loja completa (19/12/2026)
 
-- `npm test` (97 testes, 15 novos: serviços, parcelas, orçamento, devolução, cancelamento, ajuste, ordem de serviço, CPF, buscas e PDF da ordem), `npm run check` e `npm run build`: aprovados.
+- `npm test` (98 testes, 16 novos: avisos de prazo, serviços, parcelas, orçamento, devolução, cancelamento, ajuste, ordem de serviço, CPF, buscas e PDF da ordem), `npm run check` e `npm run build`: aprovados.
 - SQL em PGlite: banco novo e banco com a versão publicada, com o `upgrade.sql` aplicado duas vezes em cada um. `verify.sql` passou a cobrir as operações novas e o isolamento entre lojas.
 - Migração de uma loja com 12 vendas, compra e despesa antigas: nenhuma quantidade mudou, os nomes repetidos viraram um cliente só, e os valores recebidos e pagos fecharam.
 - Comparação entre as regras do site e as do banco: mais de mil operações sorteadas, com o mesmo resultado nas duas.

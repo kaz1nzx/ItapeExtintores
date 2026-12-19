@@ -7,8 +7,7 @@ import { subscriptionNotice, supportLink } from "@/lib/admin";
 const display = (date: string) => date.split("-").reverse().join("/");
 
 // Aviso da mensalidade para o cliente, com o vencimento que o administrador
-// registra no painel. Fechar vale até a próxima etapa (vencida) ou, depois de
-// vencida, até o dia seguinte.
+// registra no painel. Fechar vale só para o dia: no seguinte, volta.
 export default function BillingNotice({
   paidUntil,
   blocksOn,
@@ -27,7 +26,7 @@ export default function BillingNotice({
 }) {
   const notice = subscriptionNotice(paidUntil, now);
   const key = notice
-    ? `extinpro:aviso-mensalidade:${paidUntil}:${notice.overdue ? now : "a-vencer"}`
+    ? `extinpro:aviso-mensalidade:${paidUntil}:${now}`
     : "";
   const [closed, setClosed] = useState<string | null>(null);
   useEffect(() => {
@@ -62,7 +61,7 @@ export default function BillingNotice({
     <div className={`billing-notice ${overdue ? "overdue" : ""}`} role="status">
       {overdue ? <TriangleAlert size={20} aria-hidden="true" /> : <CalendarClock size={20} aria-hidden="true" />}
       <div>
-        <strong>Sua mensalidade {when}</strong>
+        <strong>Seu plano {when}</strong>
         <p>
           Vencimento em {display(paidUntil!)}
           {monthlyFee ? ` · ${money(monthlyFee)}` : ""}.{" "}
