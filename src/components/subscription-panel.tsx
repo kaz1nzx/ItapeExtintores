@@ -2,7 +2,7 @@
 import { CreditCard, MessageCircle } from "lucide-react";
 import { money } from "@/lib/domain";
 import { supportLink } from "@/lib/admin";
-import { localMoment, subscribeMessage, type Subscription } from "@/lib/subscription";
+import { dueLabel, localMoment, subscribeMessage, type Subscription } from "@/lib/subscription";
 import { PanelHeading } from "./primitives";
 
 const display = (date: string) => date.split("-").reverse().join("/");
@@ -12,14 +12,17 @@ export default function SubscriptionPanel({
   support,
   email,
   company,
+  now,
 }: {
   subscription: Subscription;
   support: string | null;
   email: string;
   company?: string | null;
+  now: string;
 }) {
   const { status, paidUntil, monthlyFee, trialEndsAt, blocksOn } = subscription;
   const trial = status === "trial";
+  const due = dueLabel(subscription, now);
   return (
     <section className="panel company-panel" id="assinatura">
       <PanelHeading title="Assinatura" subtitle="Seu plano e o acesso ao sistema" />
@@ -27,6 +30,7 @@ export default function SubscriptionPanel({
         <div>
           <CreditCard className="settings-data-icon" />
           <h3>{trial ? "Teste grátis" : "Assinatura ativa"}</h3>
+          {due && <strong className="plan-due">{due}</strong>}
           <p>
             {trial
               ? "Todas as funções estão liberadas durante o teste. Ao terminar, o acesso pausa até você assinar e nenhum dado é apagado."

@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { safeNext, signupError, signupProblem, signupSchema } from "../src/lib/signup";
 import { formatCnpj, formatDocument, validCnpj, validCpf, validDocument } from "../src/lib/document";
-import { localMoment, trialEnding, trialLabel, trialOver } from "../src/lib/subscription";
+import { dueLabel, localMoment, trialEnding, trialLabel, trialOver } from "../src/lib/subscription";
 import { readForm } from "../src/lib/http";
+import { TUTORIAL } from "../src/lib/tutorial";
 
 const signup = {
   email: "Dona@Loja.com.br",
@@ -108,4 +109,22 @@ test("aviso do teste: só na véspera e no último dia, pelo horário de Brasíl
   assert.equal(trialEnding(ends, "2026-09-25"), false);
   assert.equal(trialEnding(ends, "2026-09-26"), true);
   assert.equal(trialEnding(ends, "2026-09-27"), true);
+});
+
+test("vencimento da assinatura: teste, plano, vencido e sem data", () => {
+  const plan = { status: "active" as const, paidUntil: "2026-12-22", monthlyFee: 9900 };
+  assert.equal(dueLabel(plan, "2026-12-22"), "Vence em 22/12/2026");
+  assert.equal(dueLabel(plan, "2026-12-23"), "Venceu em 22/12/2026");
+  assert.equal(dueLabel({ ...plan, paidUntil: null }, "2026-12-22"), null);
+  // 01:00 UTC do dia 28 ainda é dia 27 em São Paulo.
+  const trial = { ...plan, status: "trial" as const, paidUntil: null, trialEndsAt: "2026-09-28T01:00:00Z" };
+  assert.equal(dueLabel(trial, "2026-09-25"), "Vence em 27/09/2026");
+});
+
+test("tutorial passa por todas as telas do menu e começa e termina na Visão geral", () => {
+  const menu = ["overview", "customers", "orders", "stock", "movements", "validity", "finance", "reports", "quotations", "settings"];
+  assert.deepEqual([...new Set(TUTORIAL.map((s) => s.page))].sort(), [...menu].sort());
+  assert.equal(TUTORIAL[0].page, "overview");
+  assert.equal(TUTORIAL.at(-1)!.page, "overview");
+  assert.equal(new Set(TUTORIAL.map((s) => s.title)).size, TUTORIAL.length);
 });

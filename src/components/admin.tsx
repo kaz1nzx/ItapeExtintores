@@ -47,7 +47,7 @@ import {
   type AdminPlan,
   type Billing,
 } from "@/lib/admin";
-import { localDay, localMoment, trialLabel } from "@/lib/subscription";
+import { localDay, localMoment } from "@/lib/subscription";
 import { daysText } from "@/lib/signup";
 import { Empty, Metric, Modal, PanelHeading, problem } from "./primitives";
 import { CountUp } from "./motion";
@@ -83,18 +83,21 @@ function lastAccess(timestamp: string | null, today: string) {
         ? `Acesso há ${d} dias`
         : `Acesso em ${shortDate(day, today)}`;
 }
+// "Vence em 22/12/2026 · em 3 dias": a data completa primeiro.
 function dueText(paidUntil: string | null, today: string) {
   if (!paidUntil) return "Sem vencimento";
   const d = daysBetween(today, paidUntil);
-  return d === 0
-    ? "Vence hoje"
-    : d === 1
-      ? "Vence amanhã"
-      : d > 1
-        ? `Vence em ${d} dias`
-        : d === -1
-          ? "Venceu ontem"
-          : `Venceu há ${-d} dias`;
+  const when =
+    d === 0
+      ? "hoje"
+      : d === 1
+        ? "amanhã"
+        : d > 1
+          ? `em ${d} dias`
+          : d === -1
+            ? "ontem"
+            : `há ${-d} dias`;
+  return `${d < 0 ? "Venceu" : "Vence"} em ${displayDate(paidUntil)} · ${when}`;
 }
 const badges: Record<Billing, { label: string; className: string }> = {
   current: { label: "Em dia", className: "success" },
@@ -109,12 +112,11 @@ const badges: Record<Billing, { label: string; className: string }> = {
 };
 // Coluna de cobrança: em teste, o que importa é quando ele termina.
 function billingText(a: AdminAccount, today: string) {
-  if (a.status !== "trial" || !a.trialEndsAt)
-    return `${dueText(a.paidUntil, today)}${a.paidUntil ? ` · ${shortDate(a.paidUntil, today)}` : ""}`;
+  if (a.status !== "trial" || !a.trialEndsAt) return dueText(a.paidUntil, today);
   if (a.trialReused) return "CNPJ já usou o teste";
   return a.state === "trial"
-    ? `Teste ${trialLabel(a.trialEndsAt, today)}`
-    : `Teste terminou em ${displayDate(localDay(a.trialEndsAt))}`;
+    ? `Teste vence em ${localMoment(a.trialEndsAt)}`
+    : `Teste venceu em ${displayDate(localDay(a.trialEndsAt))}`;
 }
 // Primeiro contato com quem se cadastrou, com o número que a empresa informou.
 function contactLink(a: AdminAccount) {

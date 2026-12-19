@@ -58,6 +58,14 @@ export function trialLabel(trialEndsAt: string, today: string) {
       ? `termina amanhã às ${localTime(trialEndsAt)}`
       : `termina em ${days} dias`;
 }
+// "Vence em 22/12/2026", do teste ou do plano. Nulo sem data combinada.
+export function dueLabel(s: Subscription, today: string) {
+  const day =
+    s.status === "trial" ? s.trialEndsAt && localDay(s.trialEndsAt) : s.paidUntil;
+  return day
+    ? `${day < today ? "Venceu" : "Vence"} em ${day.split("-").reverse().join("/")}`
+    : null;
+}
 // Mensagem pronta para quem vai assinar, com o que identifica a conta.
 export const subscribeMessage = (email: string, company?: string | null) =>
   `Olá! Quero assinar o ExtinPro${company ? ` para ${company}` : ""} (conta ${email}).`;

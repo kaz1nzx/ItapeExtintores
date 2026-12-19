@@ -5398,3 +5398,187 @@ form .unit-work label.installment-paid {
     display: none;
   }
 }
+
+/* ------------------------------------------------- tutorial de navegação
+   Encostado à direita: o menu e a tela explicada continuam à vista. */
+.tutorial-link {
+  margin-bottom: 0;
+}
+.sidebar-note .plan-note {
+  margin-top: 4px;
+  color: #cbd1da;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-due {
+  display: block;
+  margin: 6px 0 10px;
+  color: var(--red-deep);
+  font-variant-numeric: tabular-nums;
+}
+.tutorial {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(520px, 100vw);
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 4px solid var(--red);
+  color: var(--ink);
+  background: var(--surface);
+  overflow: hidden;
+}
+.tutorial[open] {
+  display: flex;
+  flex-direction: column;
+}
+.tutorial::backdrop {
+  background: #0e101359;
+}
+.tutorial-top {
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.tutorial-top > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+}
+.tutorial-top .eyebrow {
+  margin: 0;
+}
+.tutorial-track {
+  height: 4px;
+  margin-top: 10px;
+  background: var(--paper-2);
+}
+.tutorial-track i {
+  display: block;
+  height: 100%;
+  background: var(--red);
+  transition: width 0.35s var(--ease);
+}
+.tutorial-jump select {
+  width: 100%;
+  margin-top: 14px;
+}
+.tutorial-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 26px 28px 30px;
+}
+.tutorial-body h2 {
+  font-size: 27px;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.tutorial-body h2:focus {
+  outline: none;
+}
+.tutorial-text {
+  margin-top: 12px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.tutorial-body section {
+  margin-top: 26px;
+}
+.tutorial-body h3 {
+  padding-bottom: 9px;
+  border-bottom: 2px solid var(--ink);
+  font-size: 15px;
+}
+.tutorial-body dl {
+  margin: 0;
+}
+.tutorial-body dl > div {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tutorial-body dt {
+  font-size: 15px;
+  font-weight: 700;
+}
+.tutorial-body dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.tutorial-care {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 15px 16px;
+  background: var(--amber-wash);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.tutorial-care svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--amber);
+}
+.tutorial-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 15px 16px;
+  border: 1px solid var(--line-2);
+  font-size: 15px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.tutorial-agree input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--red);
+}
+.tutorial-agree strong {
+  display: block;
+}
+.tutorial-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 28px;
+  border-top: 1px solid var(--line);
+}
+.tutorial-actions .primary {
+  min-width: 210px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 620px) {
+  .tutorial {
+    border-left: 0;
+    border-top: 4px solid var(--red);
+  }
+  .tutorial-top,
+  .tutorial-body,
+  .tutorial-actions {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .tutorial-actions .primary {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media print {
+  .tutorial {
+    display: none !important;
+  }
+}

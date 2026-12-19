@@ -59,6 +59,7 @@ export default async function Page() {
       admin={access?.admin === true}
       subscription={access ?? NO_SUBSCRIPTION}
       support={support}
+      tutorial={!auth.user.user_metadata?.tutorial}
       user={{
         id: auth.user.id,
         name: auth.user.email ?? "Administrador",

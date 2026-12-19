@@ -3,6 +3,7 @@ import { useState, useMemo, useRef, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Flame,
+  BookOpen,
   LayoutDashboard,
   Boxes,
   ArrowLeftRight,
@@ -85,7 +86,8 @@ import Onboarding, { type Step } from "./onboarding";
 import BillingNotice from "./billing-notice";
 import TrialNotice from "./trial-notice";
 import SubscriptionPanel from "./subscription-panel";
-import { NO_SUBSCRIPTION, trialOver, type Subscription } from "@/lib/subscription";
+import Tutorial from "./tutorial";
+import { NO_SUBSCRIPTION, dueLabel, trialOver, type Subscription } from "@/lib/subscription";
 import AmountDialog from "./amount-dialog";
 import { ShopProvider, type Dialog, type Saved } from "./shop";
 import SaleForm, { SellDialog } from "./sale-forms";
@@ -149,6 +151,7 @@ export default function Workspace({
   admin = false,
   subscription = NO_SUBSCRIPTION,
   support = null,
+  tutorial = false,
 }: {
   initial: Store;
   user: User;
@@ -157,6 +160,8 @@ export default function Workspace({
   // Assinatura da própria conta, registrada no painel do administrador.
   subscription?: Subscription;
   support?: string | null;
+  // A conta ainda não leu o tutorial de navegação.
+  tutorial?: boolean;
 }) {
   const [store, setStore] = useState(() => withDefaults(initial));
   // Um banco sem database/upgrade.sql não devolve a lista de validades. Nesse
@@ -206,6 +211,40 @@ export default function Workspace({
   const [refreshing, setRefreshing] = useState(false);
   const [synced, setSynced] = useState<string | null>(null);
   const busy = useRef(false);
+  // Conta sem data combinada (cortesia, administrador) não mostra vencimento.
+  const planDue = demo ? null : dueLabel(subscription, calendarToday);
+  // Abre sozinho só em conta nova: quem já usa o sistema encontra no menu.
+  const [guide, setGuide] = useState<"first" | "review" | null>(null);
+  const guideFrom = useRef<Page>("overview");
+  const guideKey = `extinpro:tutorial:${user.id}`;
+  useEffect(() => {
+    if (demo || !tutorial || initial.products.length || initial.movements.length || initial.counts?.sales) return;
+    try {
+      if (localStorage.getItem(guideKey)) return;
+    } catch {
+      /* Sem armazenamento: vale só o que está salvo na conta. */
+    }
+    setGuide("first");
+    // Só ao abrir o sistema.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function closeGuide() {
+    if (guide === "first") {
+      try {
+        localStorage.setItem(guideKey, "lido");
+      } catch {
+        /* A conta guarda a leitura logo abaixo. */
+      }
+      // Se falhar, este navegador já sabe; em outro, o tutorial aparece de novo.
+      void fetch("/api/auth/tutorial", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }).catch(() => {});
+    }
+    go(guide === "review" ? guideFrom.current : "overview");
+    setGuide(null);
+  }
   useEffect(() => {
     if (!notice || notice.error) return;
     const id = setTimeout(() => setNotice(null), 4500);
@@ -917,16 +956,25 @@ export default function Workspace({
             <span className="note-icon">
               <ShieldCheck size={18} />
             </span>
-            <strong>
-              Controle que traz
-              <br />
-              tranquilidade.
-            </strong>
-            <p>
-              Seu negócio organizado,
-              <br />
-              do estoque ao resultado.
-            </p>
+            {planDue ? (
+              <>
+                <strong>{trialEndsAt ? "Teste grátis" : "Plano mensal"}</strong>
+                <p className="plan-note">{planDue}</p>
+              </>
+            ) : (
+              <>
+                <strong>
+                  Controle que traz
+                  <br />
+                  tranquilidade.
+                </strong>
+                <p>
+                  Seu negócio organizado,
+                  <br />
+                  do estoque ao resultado.
+                </p>
+              </>
+            )}
           </div>
           {admin && (
             <Link className="settings-link admin-link" href="/admin">
@@ -934,6 +982,17 @@ export default function Workspace({
               Administração
             </Link>
           )}
+          <button
+            className="settings-link tutorial-link"
+            onClick={() => {
+              setMobileMenu(false);
+              guideFrom.current = page;
+              setGuide("review");
+            }}
+          >
+            <BookOpen size={19} />
+            Tutorial
+          </button>
           <button
             className={`settings-link ${page === "settings" ? "active" : ""}`}
             onClick={() => go("settings")}
@@ -1907,6 +1966,7 @@ export default function Workspace({
                   support={support}
                   email={user.name}
                   company={store.company?.name}
+                  now={calendarToday}
                 />
               )}
               <section className="panel company-panel">
@@ -1980,6 +2040,7 @@ export default function Workspace({
         </main>
       </div>
       {dialog && <div key={dialogKey(dialog)}>{dialogs(dialog)}</div>}
+      {guide && <Tutorial required={guide === "first"} onPage={go} onClose={closeGuide} />}
       {amountDialog === "goal" && (
         <AmountDialog
           title="Meta de vendas"
