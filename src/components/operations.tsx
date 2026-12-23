@@ -125,13 +125,13 @@ export function OperationSummary({ operation, what }: { operation: string; what:
   );
 }
 
-// Detalhe a partir de Movimentações.
+// Detalhe a partir de Entradas e saídas.
 export function OperationDialog({ operation }: { operation: string }) {
   const { close } = useShop();
   const { data } = useOperation(operation);
   const lines = (data?.movements ?? []).filter((m) => m.kind !== "return");
   const first = lines[0];
-  const label = first ? MOVEMENTS[first.kind] : "Movimentação";
+  const label = first ? MOVEMENTS[first.kind] : "Registro";
   const adjustment = first?.kind === "loss" || first?.kind === "gain";
   return (
     <Modal
@@ -394,7 +394,7 @@ export function AdjustDialog({ product }: { product?: Product }) {
             <p className="hint">
               <Info size={16} />
               <span>
-                {delta < 0 ? "A perda" : "A sobra"} de {money(Math.abs(delta) * p.cost)}, ao custo médio,
+                {delta < 0 ? "A perda" : "A sobra"} de {money(Math.abs(delta) * p.cost)}, pelo preço médio de compra,
                 entra no resultado do mês.
               </span>
             </p>

@@ -3,7 +3,7 @@ import { ArrowRight, Boxes, CalendarClock, Check, Flame, ShoppingCart } from "lu
 import { money } from "@/lib/domain";
 import { daysText } from "@/lib/signup";
 import type { PlanOption } from "@/lib/plans";
-import { PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
+import { MADE_BY, PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
 import HelpLink from "./help-link";
 import { included } from "./plans-page";
 
@@ -41,7 +41,7 @@ export default function Landing({
   const from = options.length ? Math.min(...options.map((o) => o.perMonth)) : 0;
   const steps = [
     ["Crie sua conta", "São 5 campos: empresa, CNPJ, WhatsApp, e-mail e senha."],
-    ["Cadastre o que você vende", "O sistema mostra o caminho, um passo de cada vez."],
+    ["Siga o tutorial", "Ele abre sozinho na primeira vez e mostra o que fazer, um passo de cada vez."],
     trial
       ? ["Use de verdade", `São ${daysText(trialDays)} com tudo liberado. Se assinar, continua de onde parou.`]
       : ["Escolha o plano", "Mensal, semestral ou anual, com as mesmas funções."],
@@ -78,12 +78,12 @@ export default function Landing({
               <Link className="button primary" href="/cadastro">
                 {start} <ArrowRight size={18} />
               </Link>
-              <Link className="button" href="/login">
-                Já tenho conta
+              <Link className="button" href="/demo">
+                Ver demonstração
               </Link>
             </div>
             <ul className="landing-points">
-              {[trial ? "Sem cartão de crédito" : "Funciona no celular", "Seus dados não são apagados", "Tudo em português"].map((t) => (
+              {[trial ? "Sem cartão de crédito" : "Funciona no celular", "Seus dados não são apagados", "Tutorial que explica cada tela"].map((t) => (
                 <li key={t}>
                   <Check size={17} aria-hidden="true" /> {t}
                 </li>
@@ -159,11 +159,14 @@ export default function Landing({
             <Link className="button primary" href="/cadastro">
               {start} <ArrowRight size={18} />
             </Link>
+            <Link className="button" href="/demo">
+              Ver demonstração
+            </Link>
             <HelpLink support={support} message="Olá! Quero conhecer o ExtinPro." className="button whatsapp" />
           </div>
         </section>
         <footer className="plans-foot">
-          <span>ExtinPro · Sistema para lojas de extintores</span>
+          <span>ExtinPro · {MADE_BY}</span>
           <span className="footer-links">
             <Link href="/privacidade">Privacidade</Link>
             <Link href="/termos">Termos de uso</Link>

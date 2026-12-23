@@ -131,18 +131,18 @@ export function demoStore(): Store {
     };
   });
   // Vendas do mês anterior, para a comparação com o período anterior ter base.
-  const earlier: Movement[] = Array.from({ length: 20 }, (_, i) => {
+  const earlier: Movement[] = Array.from({ length: 30 }, (_, i) => {
     const p = products[(i + 2) % 5];
     return {
       id: `demo-anterior-${i}`,
       productId: p.id,
       productName: p.name,
       kind: "sale",
-      quantity: [2, 1, 3, 2, 1, 3, 2][i % 7],
+      quantity: [3, 2, 4, 1, 3, 2, 3][i % 7],
       unitPrice: p.price,
       unitCost: p.cost,
       tax: p.tax,
-      date: daysBefore(today(), 45 - i),
+      date: daysBefore(today(), 53 - i),
       party: [
         "Padaria Pão Quente",
         "Clínica Vida",

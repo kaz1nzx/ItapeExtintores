@@ -29,7 +29,7 @@ Em uso local, `localhost`, `127.0.0.1` e `[::1]` são aceitos como origens equiv
 - As tabelas, funções, índices e políticas de acesso já foram criados nesse projeto.
 - `.env.local` contém a URL e a chave **publishable**, sem chave secreta ou `service_role`. A chave publishable é um identificador de projeto; o acesso depende da sessão e das regras no banco.
 - Esse arquivo está ignorado pelo Git. Em outra instalação, copie `.env.example` para `.env.local` e preencha a URL e a chave publishable do painel Supabase.
-- Uma nova empresa cria a própria conta em **/cadastro**, com cinco campos, e testa o sistema por 3 dias (veja **Cadastro, teste e assinatura**). Criar o usuário em **Authentication → Users** continua funcionando; nesse caso ele aguarda a sua ativação. A mensalidade e o acesso de cada conta ficam em **Administração**.
+- Uma nova empresa cria a própria conta em **/cadastro**, com cinco campos, e testa o sistema por 14 dias (veja **Cadastro, teste e assinatura**). Criar o usuário em **Authentication → Users** continua funcionando; nesse caso ele aguarda a sua ativação. A mensalidade e o acesso de cada conta ficam em **Administração**.
 - Cada conta vê somente sua própria empresa, produtos e registros. Não há compartilhamento entre logins nem várias empresas no mesmo login nesta versão. A conta `teste@gmail.com` foi vinculada à ItapeExtintores, com os dados disponíveis em seus orçamentos anteriores.
 
 ## Como começar
@@ -67,7 +67,7 @@ Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em
 - **Busca:** ignora acento, maiúscula, número pequeno (CO₂ = co2) e a ordem das palavras. A regra existe em `src/lib/text.ts` e em `itape_private.fold`/`matches`. Orçamentos, ordens e extintores são buscados no banco e dependem do `upgrade.sql` atual.
 - **Privacidade e termos:** **/privacidade** e **/termos** descrevem o que o sistema faz hoje. Revise os textos, de preferência com um advogado, e atualize-os se algo mudar.
 - **Google:** as páginas públicas (entrada, planos, cadastro, login, privacidade e termos) podem aparecer nas buscas; o sistema, o painel e a demonstração, não. `/sitemap.xml` e `/robots.txt` usam `APP_ORIGIN`. O código da “Tag HTML” do Google Search Console já está em `src/app/layout.tsx`; para usar outro (por exemplo, em um domínio novo), coloque-o em `GOOGLE_SITE_VERIFICATION` na hospedagem e publique de novo.
-- **Atendimento e pagamento:** o horário (13h às 19h) e o aviso de que o pagamento é só por Pix ficam em `src/lib/site.ts`.
+- **Atendimento e pagamento:** os dias e o horário (segunda a sábado, 13h às 19h), quem faz o sistema e o aviso de que o pagamento é só por Pix ficam em `src/lib/site.ts`.
 
 ## Acompanhamento do negócio
 
@@ -81,7 +81,7 @@ Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em
 
 1. **Cadastro:** em **/cadastro**, a pessoa informa nome da empresa, CNPJ, WhatsApp, e-mail e uma senha. O erro aparece embaixo do campo. O CNPJ é conferido pelos dígitos verificadores, inclusive no formato com letras. Endereço, cidade e responsável ficam para depois, em **Configurações → Sua empresa**: sem eles, os PDFs saem só com nome, CNPJ, e-mail e telefone.
 2. **Confirmação:** com a confirmação de e-mail ligada no Supabase, chega um link que precisa ser aberto no mesmo navegador do cadastro. Em outro navegador, o e-mail é confirmado e a pessoa entra com a senha.
-3. **Teste de 3 dias:** começa no primeiro acesso, com tudo liberado. Um dia antes do fim, um aviso no topo mostra o prazo, com o botão **Assinar**, que abre a página de planos; antes disso, a data fica em **Configurações**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
+3. **Teste de 14 dias:** começa no primeiro acesso, com tudo liberado. Um dia antes do fim, um aviso no topo mostra o prazo, com o botão **Assinar**, que abre a página de planos; antes disso, a data fica em **Configurações**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
 4. **Fim do teste:** o acesso pausa sozinho. O banco recusa leitura e gravação, mesmo fora do site, e o cliente vê a tela de assinatura com os planos, a contagem do que já cadastrou e o botão **Escolher meu plano**. **Nenhum dado é apagado.**
 5. **Assinatura:** ao receber, use **Administração → Contas → Liberar** (ou **Registrar pagamento**). O acesso volta na hora, com tudo o que foi cadastrado.
 6. **Atraso:** quem se cadastrou pelo site tem bloqueio automático. Passados o vencimento e a tolerância (5 dias), o acesso pausa até você registrar o pagamento. Contas anteriores a esta versão continuam com suspensão só manual; em **Editar assinatura**, a opção **Bloquear sozinha se atrasar** muda isso conta a conta.

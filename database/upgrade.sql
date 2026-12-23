@@ -22,7 +22,7 @@
 --   8. Janela de dados: a tela carrega o mês atual e o anterior, e busca o
 --      restante só quando precisa. O tamanho das respostas deixa de crescer
 --      com o histórico da loja.
---   9. Cadastro pelo site com teste grátis (3 dias por padrão). Terminado o
+--   9. Cadastro pelo site com teste grátis (14 dias por padrão). Terminado o
 --      teste, a conta perde o acesso até assinar; nada do que ela registrou é
 --      apagado. Contas criadas pelo site também são bloqueadas sozinhas quando
 --      a mensalidade passa da tolerância. Contas que já existiam continuam com
@@ -201,7 +201,7 @@ create unique index if not exists itape_subscriptions_trial_document on itape_pr
 create table if not exists public.itape_plan (
   id boolean primary key default true check (id),
   monthly_fee bigint not null default 7990 check (monthly_fee between 0 and 100000000),
-  trial_days integer not null default 3 check (trial_days between 0 and 60),
+  trial_days integer not null default 14 check (trial_days between 0 and 60),
   grace_days integer not null default 5 check (grace_days between 0 and 30)
 );
 -- Preço de cada plano, pelo período inteiro: semestral a cada 6 meses e anual a
@@ -369,7 +369,7 @@ begin
   reused := exists(select 1 from itape_private.subscriptions where trial_document = doc)
     or exists(select 1 from public.itape_accounts where owner_id <> uid and itape_private.document(company->>'cnpj') = doc);
   select * into plan from public.itape_plan;
-  ends_at := case when reused then now() else now() + make_interval(days => coalesce(plan.trial_days, 3)) end;
+  ends_at := case when reused then now() else now() + make_interval(days => coalesce(plan.trial_days, 14)) end;
   insert into itape_private.subscriptions(owner_id, status, monthly_fee, auto_block, trial_ends_at, trial_document, trial_reused)
   values(uid, 'trial', coalesce(plan.monthly_fee, 0), true, ends_at, case when reused then null else doc end, reused);
   insert into public.itape_accounts as a (owner_id, company) values(uid, profile)

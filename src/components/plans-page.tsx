@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { money } from "@/lib/domain";
 import { supportLink } from "@/lib/admin";
-import { PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
+import { MADE_BY, PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
 import HelpLink from "./help-link";
 import { daysText } from "@/lib/signup";
 import { planMonths, planName, planPrice, type PlanOption } from "@/lib/plans";
@@ -31,7 +31,7 @@ export type PlansAccount = {
 };
 
 export const included: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: Boxes, title: "Estoque e serviços", text: "Custo médio, estoque mínimo e aviso do que precisa repor." },
+  { icon: Boxes, title: "Estoque e serviços", text: "Quantidade e preço de cada item, com aviso do que precisa repor." },
   { icon: ShoppingCart, title: "Vendas", text: "À vista ou em parcelas, com baixa no estoque na hora." },
   { icon: FileText, title: "Orçamentos em PDF", text: "Com os dados da sua empresa, do envio à aprovação." },
   { icon: ClipboardList, title: "Ordens de serviço", text: "Da retirada do extintor até a entrega ao cliente." },
@@ -310,7 +310,7 @@ export default function PlansPage({
           ) : (
             <span>
               Só quer conhecer? <Link href="/demo">Explore a demonstração</Link>,
-              com dados fictícios.
+              com dados fictícios. {MADE_BY}.
             </span>
           )}
           <span className="footer-links">

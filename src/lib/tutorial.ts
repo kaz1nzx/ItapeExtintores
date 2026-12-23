@@ -54,7 +54,7 @@ export const TUTORIAL_START: TutorialStep[] = [
         title: "Onde pedir ajuda",
         items: [
           ["Tutorial", "No fim do menu. Explica cada tela, botão por botão, quando você quiser."],
-          ["Errou um registro?", "Vendas e compras podem ser canceladas em Movimentações. Tudo volta como estava."],
+          ["Errou um registro?", "Vendas e compras podem ser canceladas em Entradas e saídas. Tudo volta como estava."],
         ],
       },
     ],
@@ -185,7 +185,7 @@ export const TUTORIAL: TutorialStep[] = [
   },
   {
     page: "movements",
-    title: "Movimentações e vendas",
+    title: "Entradas, saídas e vendas",
     text: "O histórico de tudo o que entrou e saiu: vendas, compras, devoluções e ajustes.",
     groups: [
       {

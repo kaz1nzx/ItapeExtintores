@@ -9,7 +9,7 @@ import { PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
 import { useLogout } from "./use-logout";
 
 const features = [
-  "Estoque com custo médio e alerta de reposição",
+  "Estoque com aviso do que precisa repor",
   "Vendas com orçamento em PDF",
   "Calendário de validades com aviso pelo WhatsApp",
   "Financeiro, metas e relatórios",

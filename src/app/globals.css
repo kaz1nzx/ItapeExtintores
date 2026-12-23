@@ -6107,13 +6107,70 @@ button.brand::after,
 .panel-heading > div:first-child {
   flex: 1 1 200px;
 }
+/* Menu em telas baixas (notebook): linhas mais juntas para caber inteiro. Se
+   ainda faltar altura, o menu rola, sem nada preso por cima dos itens. */
 .sidebar .user-card {
-  position: sticky;
-  bottom: 0;
   background: var(--shell);
+}
+@media (min-width: 761px) and (max-height: 800px) {
+  .sidebar {
+    padding-top: 16px;
+  }
+  .sidebar-top,
+  .workspace-switch {
+    margin-bottom: 12px;
+  }
+  .workspace-switch {
+    padding-block: 8px;
+  }
+  .sidebar nav button,
+  .settings-link {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+  .sidebar-bottom {
+    padding-top: 10px;
+  }
+  .sidebar-note {
+    padding: 8px 12px;
+    margin-bottom: 8px;
+  }
+  .sidebar .user-card {
+    margin-top: 6px;
+    padding-block: 8px;
+  }
 }
 .sidebar-bottom {
   padding-bottom: 0;
+}
+
+/* Alto da tela: o nome da loja encolhe antes de encostar nos avisos. */
+.breadcrumb > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.breadcrumb > strong {
+  white-space: nowrap;
+}
+.breadcrumb > svg,
+.topbar-right {
+  flex-shrink: 0;
+}
+@media (max-width: 1250px) {
+  .topbar {
+    gap: 16px;
+  }
+  .sidebar .brand {
+    font-size: 27px;
+  }
+}
+@media (max-width: 1050px) {
+  /* O título da tela já está logo abaixo. */
+  .breadcrumb > strong,
+  .breadcrumb > svg {
+    display: none;
+  }
 }
 
 /* Itens da venda */
@@ -6797,6 +6854,9 @@ button.brand::after,
   }
 }
 @media (max-width: 360px) {
+  .sidebar .brand {
+    font-size: 23px;
+  }
   .notification svg {
     display: none;
   }

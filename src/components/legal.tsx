@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, Flame } from "lucide-react";
-import { SUPPORT_HOURS } from "@/lib/site";
+import { MAKER, MAKER_CITY, SUPPORT_HOURS } from "@/lib/site";
 import HelpLink from "./help-link";
 
 // Moldura de Privacidade e Termos de uso.
@@ -29,6 +29,10 @@ export default function Legal({
       <h1>{title}</h1>
       <p className="legal-lead">{lead}</p>
       {children}
+      <h2>Quem faz o ExtinPro</h2>
+      <p>
+        O ExtinPro é feito e mantido pela {MAKER}, de {MAKER_CITY}.
+      </p>
       <h2>Dúvidas e pedidos</h2>
       <p>
         {support

@@ -68,7 +68,7 @@ import { applyCommand } from "@/lib/apply";
 import { matches } from "@/lib/text";
 import type { Page, Place } from "@/lib/pages";
 import { supportLink } from "@/lib/admin";
-import { HOURS } from "@/lib/site";
+import { HOURS_SHORT } from "@/lib/site";
 import {
   ArchiveForm,
   DismissForm,
@@ -121,7 +121,7 @@ const nav = [
   { id: "customers", label: "Clientes", icon: Users },
   { id: "orders", label: "Ordens de serviço", icon: ClipboardList },
   { id: "stock", label: "Estoque", icon: Boxes },
-  { id: "movements", label: "Movimentações", icon: ArrowLeftRight },
+  { id: "movements", label: "Entradas e saídas", icon: ArrowLeftRight },
   { id: "validity", label: "Validades", icon: CalendarClock },
   { id: "finance", label: "Financeiro", icon: Wallet },
   { id: "reports", label: "Relatórios", icon: FileChartColumn },
@@ -1037,7 +1037,7 @@ export default function Workspace({
               <MessageCircle size={19} />
               <span>
                 Ajuda no WhatsApp
-                <small>{HOURS}</small>
+                <small>{HOURS_SHORT}</small>
               </span>
             </a>
           )}
@@ -1330,7 +1330,13 @@ export default function Workspace({
               <Metric
                 title="Resultado estimado"
                 value={<CountUp value={stats.profit} format={money} />}
-                detail={`${stats.revenue ? ((stats.profit / stats.revenue) * 100).toFixed(1).replace(".", ",") : "0"}% de margem no período`}
+                detail={
+                  !stats.revenue
+                    ? "Sem vendas no período"
+                    : stats.profit < 0
+                      ? "Os custos passaram das vendas"
+                      : `Sobram ${((stats.profit / stats.revenue) * 100).toFixed(1).replace(".", ",")}% do que você vendeu`
+                }
                 icon={TrendingUp}
                 color={stats.profit < 0 ? "red" : "green"}
                 highlight
@@ -1602,7 +1608,7 @@ export default function Workspace({
           {page === "movements" && (
             <section className="panel">
               <PanelHeading
-                title="Histórico de movimentações"
+                title="Histórico de entradas e saídas"
                 subtitle={`${movements.length} registros no período selecionado`}
               />
               <Tabs
@@ -1615,7 +1621,7 @@ export default function Workspace({
                     : ([["return", "Devoluções"], ["adjustment", "Ajustes"]] as const)),
                 ]}
                 value={movementKind}
-                label="Filtrar movimentações"
+                label="Filtrar entradas e saídas"
                 onChange={(value) => {
                   setMovementKind(value);
                   setTablePage(0);
@@ -1626,7 +1632,7 @@ export default function Workspace({
                   <table>
                     <thead>
                       <tr>
-                        <th>Movimentação</th>
+                        <th>Tipo</th>
                         <th>Produto</th>
                         <th>Cliente / fornecedor</th>
                         <th>Data</th>
@@ -1683,7 +1689,7 @@ export default function Workspace({
               ) : loadingPeriod ? (
                 <p className="loading-line" role="status">Carregando período…</p>
               ) : (
-                <Empty description="Não há movimentações neste período. Registre uma venda ou uma compra." />
+                <Empty description="Nada entrou nem saiu neste período. Registre uma venda ou uma compra." />
               )}
               <Pagination
                 count={movements.length}
@@ -1905,7 +1911,7 @@ export default function Workspace({
                       <th>Receita</th>
                       <th>Custo dos itens</th>
                       <th>Impostos</th>
-                      <th>Margem após impostos</th>
+                      <th>Sobra após impostos</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1935,7 +1941,7 @@ export default function Workspace({
                           <td data-label="Custo dos itens">{money(cost)}</td>
                           <td data-label="Impostos">{money(tax)}</td>
                           <td
-                            data-label="Margem após impostos"
+                            data-label="Sobra após impostos"
                             className={
                               revenue - cost - tax < 0 ? "negative" : "positive"
                             }
@@ -1955,7 +1961,7 @@ export default function Workspace({
                       <td data-label="Custo dos itens">{money(stats.cogs)}</td>
                       <td data-label="Impostos">{money(stats.taxes)}</td>
                       <td
-                        data-label="Margem após impostos"
+                        data-label="Sobra após impostos"
                         className={
                           stats.revenue - stats.cogs - stats.taxes < 0
                             ? "negative"
@@ -1970,15 +1976,14 @@ export default function Workspace({
               </div>
               {!loadingPeriod && !stats.sales.length && !stats.restocks.length && (
                 <Empty
-                  title="Nenhuma movimentação no período"
+                  title="Nenhuma venda ou compra no período"
                   description="Selecione outra semana ou mês para consultar o histórico."
                 />
               )}
               <p className="panel-note">
-                Resultado estimado = receita, já sem as devoluções, − custo histórico dos itens
-                vendidos − impostos informados − despesas operacionais − perdas de estoque. Os
-                valores consideram somente os registros incluídos no sistema. A
-                margem por produto não inclui as despesas operacionais.
+                Como calculamos o resultado estimado: vendas, já sem as devoluções, menos o custo do que foi
+                vendido, os impostos informados, as despesas da loja e as perdas de estoque. Só entra o que
+                foi registrado no sistema. A sobra de cada produto não desconta as despesas da loja.
               </p>
             </section>
           )}

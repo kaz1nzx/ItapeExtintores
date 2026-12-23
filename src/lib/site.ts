@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 
 // Atendimento no WhatsApp e forma de pagar a assinatura, como aparecem no site.
-export const HOURS = "das 13h às 19h";
+export const HOURS = "de segunda a sábado, das 13h às 19h";
+export const HOURS_SHORT = "seg. a sáb., 13h às 19h";
 export const SUPPORT_HOURS = `Atendimento ${HOURS}.`;
 export const PIX_ONLY = "O pagamento é só por Pix.";
+// Quem faz o sistema, no rodapé e nas páginas de Privacidade e Termos.
+export const MAKER = "Duka Devs";
+export const MAKER_CITY = "Itapetininga, SP";
+export const MADE_BY = `Feito pela ${MAKER}, em ${MAKER_CITY}`;
 
 // Endereço público do site, para o Google e para a prévia dos links. Sem
 // APP_ORIGIN, vale o endereço de produção que a Vercel informa.
