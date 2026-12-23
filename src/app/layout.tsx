@@ -21,8 +21,9 @@ export const metadata: Metadata = {
   title: "ExtinPro · Sistema para lojas de extintores",
   description: "Estoque, vendas, orçamentos e aviso de recarga para lojas de extintores. No celular ou no computador.",
   robots: { index: false, follow: false },
-  // Código que o Google Search Console pede para confirmar que o site é seu.
-  verification: { google: process.env.GOOGLE_SITE_VERIFICATION?.trim() || undefined },
+  // Código do Google Search Console que confirma o dono do site. É público: não tire,
+  // senão a confirmação cai. GOOGLE_SITE_VERIFICATION troca o código sem mexer aqui.
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION?.trim() || "Reg4d6WMao3lIq8wHlUtUIGJtO0tztdbGNHUaxKD83Q" },
 };
 export default async function Layout({
   children,

@@ -66,7 +66,7 @@ Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em
 - **Fechar sem querer:** uma janela com algo digitado pergunta antes de descartar.
 - **Busca:** ignora acento, maiúscula, número pequeno (CO₂ = co2) e a ordem das palavras. A regra existe em `src/lib/text.ts` e em `itape_private.fold`/`matches`. Orçamentos, ordens e extintores são buscados no banco e dependem do `upgrade.sql` atual.
 - **Privacidade e termos:** **/privacidade** e **/termos** descrevem o que o sistema faz hoje. Revise os textos, de preferência com um advogado, e atualize-os se algo mudar.
-- **Google:** as páginas públicas (entrada, planos, cadastro, login, privacidade e termos) podem aparecer nas buscas; o sistema, o painel e a demonstração, não. `/sitemap.xml` e `/robots.txt` usam `APP_ORIGIN`. Para confirmar o site no Google Search Console pela “Tag HTML”, coloque só o código dela em `GOOGLE_SITE_VERIFICATION` na hospedagem e publique de novo.
+- **Google:** as páginas públicas (entrada, planos, cadastro, login, privacidade e termos) podem aparecer nas buscas; o sistema, o painel e a demonstração, não. `/sitemap.xml` e `/robots.txt` usam `APP_ORIGIN`. O código da “Tag HTML” do Google Search Console já está em `src/app/layout.tsx`; para usar outro (por exemplo, em um domínio novo), coloque-o em `GOOGLE_SITE_VERIFICATION` na hospedagem e publique de novo.
 - **Atendimento e pagamento:** o horário (13h às 19h) e o aviso de que o pagamento é só por Pix ficam em `src/lib/site.ts`.
 
 ## Acompanhamento do negócio
