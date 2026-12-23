@@ -6,6 +6,9 @@ import {
   addMonths,
   checkCommand,
   documentNumber,
+  dueFixed,
+  firstFixedDue,
+  fixedDue,
   itemName,
   itemsTotal,
   operationOf,
@@ -219,9 +222,37 @@ function run(next: Store, cmd: Command, actor: string, id: string, createdAt: st
       delete bill.paidOn;
       return;
     }
-    case "bill_update":
-      openBill(next, cmd.billId).dueDate = cmd.dueDate;
+    case "bill_update": {
+      const bill = openBill(next, cmd.billId);
+      if (cmd.amount !== undefined && cmd.amount !== bill.amount) {
+        const expense = next.expenses.find(
+          (e) => e.id === bill.operationId && !e.cancelledAt && e.amount === bill.amount && bill.installments === 1,
+        );
+        if (!expense) throw new Error("Só é possível mudar o valor de uma despesa inteira em aberto.");
+        expense.amount = bill.amount = cmd.amount;
+      }
+      bill.dueDate = cmd.dueDate;
       return;
+    }
+    case "fixed": {
+      const list = (next.settings.fixed ??= []);
+      const fields = { description: cmd.description, amount: cmd.amount, day: cmd.day };
+      if (cmd.id) {
+        const item = find(list, cmd.id, "Despesa fixa não encontrada.");
+        Object.assign(item, fields, { next: fixedDue(item.next, cmd.day) });
+      } else {
+        if (list.length >= 60) throw new Error("Limite de 60 despesas fixas atingido.");
+        list.push({ id, ...fields, next: firstFixedDue(cmd.day, cmd.thisMonth === true) });
+      }
+      postFixed(next, createdAt);
+      return;
+    }
+    case "fixed_remove": {
+      const list = next.settings.fixed ?? [];
+      find(list, cmd.fixedId, "Despesa fixa não encontrada.");
+      next.settings.fixed = list.filter((f) => f.id !== cmd.fixedId);
+      return;
+    }
     case "reminder":
       next.reminders.push({ id, title: cmd.title, notes: cmd.notes, date: cmd.date, status: "pending", createdAt });
       return;
@@ -365,6 +396,23 @@ function addBills(
       ...(part.paid ? { status: "paid" as const, paidOn: date } : { status: "open" as const }),
     }),
   );
+}
+
+// Lança as contas das despesas fixas que já entram agora. Em conta real, o banco
+// faz o mesmo sempre que a tela pede os dados (itape_private.post_fixed).
+export function postFixed(store: Store, createdAt = new Date().toISOString()) {
+  for (const item of store.settings.fixed ?? []) {
+    const { dates, next } = dueFixed(item);
+    for (const date of dates) {
+      const id = `${item.id}-${date}`;
+      store.expenses.push({ id, description: item.description, amount: item.amount, date, actor: "Despesa fixa", createdAt });
+      store.bills.push({
+        id: `${id}-parcela`, direction: "out", operationId: id, party: item.description, description: "Despesa fixa",
+        amount: item.amount, installment: 1, installments: 1, dueDate: date, method: "", status: "open",
+      });
+    }
+    item.next = next;
+  }
 }
 
 // Itens de uma operação, aplicados em sequência: o custo médio e o estoque de

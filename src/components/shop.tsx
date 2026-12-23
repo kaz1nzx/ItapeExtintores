@@ -4,6 +4,7 @@ import type {
   Bill,
   Command,
   Customer,
+  FixedExpense,
   Order,
   Product,
   Quotation,
@@ -40,6 +41,8 @@ export type Dialog =
   | { type: "order"; order?: Order; quotation?: Quotation; customer?: Customer }
   | { type: "order-detail" | "finish"; order: Order }
   | { type: "receivable"; customer?: Customer }
+  | { type: "fixed"; fixed?: FixedExpense }
+  | { type: "fixed-remove"; fixed: FixedExpense }
   | { type: "pay" | "due"; bill: Bill };
 
 // Documentos que a operação gravou, para baixar o PDF.

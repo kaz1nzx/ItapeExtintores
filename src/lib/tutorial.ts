@@ -238,7 +238,8 @@ export const TUTORIAL: TutorialStep[] = [
       {
         title: "O que preencher",
         items: [
-          ["Nova despesa", "Aluguel, luz, combustível, salário e outros gastos da loja."],
+          ["Despesas fixas", "O que você paga todo mês, como aluguel e salário. Cadastre uma vez e a conta entra sozinha em A pagar."],
+          ["Nova despesa", "Gastos que não se repetem, como combustível, conserto e material."],
           ["Nova conta a receber", "Só para valores que não vieram de uma venda no sistema."],
         ],
       },

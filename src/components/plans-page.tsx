@@ -37,7 +37,7 @@ export const included: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: ClipboardList, title: "Ordens de serviço", text: "Da retirada do extintor até a entrega ao cliente." },
   { icon: Users, title: "Clientes", text: "Histórico, extintores e contas de cada um em uma ficha." },
   { icon: CalendarClock, title: "Validades", text: "Calendário de vencimentos e aviso pronto para o WhatsApp." },
-  { icon: Wallet, title: "Financeiro", text: "Contas a pagar e a receber, despesas e resultado do mês." },
+  { icon: Wallet, title: "Financeiro", text: "Contas a pagar e a receber, despesas fixas e resultado do mês." },
   { icon: Target, title: "Metas e relatórios", text: "Semana ou mês, comparados com o período anterior." },
 ];
 

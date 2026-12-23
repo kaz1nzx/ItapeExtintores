@@ -127,3 +127,13 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 - Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Sem ele, as buscas de orçamentos, ordens e extintores continuam exigindo acento.
 - Não testado em aparelho físico nem com clientes. O celular foi simulado no Edge.
 - Os textos de privacidade e termos não passaram por revisão jurídica.
+
+## Despesas fixas (23/12/2026)
+
+- `npm test` (114 testes, 4 novos: meses curtos, começo da cobrança, lançamento sem repetir e mudança de valor), `npm run check` e `npm run build`: aprovados.
+- SQL em PGlite: banco novo e banco publicado com contas, com o `upgrade.sql` aplicado duas vezes em cada um. `verify.sql` passou a cobrir o lançamento único, a mudança de valor, o retorno depois de meses e o encerramento. Regras do site e do banco comparadas com operações sorteadas: iguais.
+- Edge em 390, 320 e 1366 px, com o SQL do projeto em PGlite: cadastrar, pagar com outro valor, recarregar, três pedidos ao mesmo tempo, alterar e encerrar. Em um banco sem a atualização, a aba não aparece e o resto funciona.
+
+### Limites
+
+- Não executado no Supabase real: falta aplicar o `upgrade.sql` atual.

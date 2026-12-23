@@ -445,6 +445,9 @@ declare
   bill uuid;
   d text := (now() at time zone 'America/Sao_Paulo')::date::text;
   s jsonb;
+  fixed uuid := gen_random_uuid();
+  due date;
+  posted integer;
   blocked boolean;
 begin
   insert into auth.users(id, aud, role, email) values
@@ -520,8 +523,35 @@ begin
   blocked := false;
   begin update public.itape_bills set status = 'paid' where id = bill; exception when insufficient_privilege then blocked := true; end;
   if not blocked then raise exception 'Test failed: direct bill update accepted'; end if;
+
+  -- Fixed expenses: entered once, posted by the snapshot, never twice. An
+  -- account away for months only gets the previous month onwards.
+  if public.itape_snapshot()->'settings'->'fixed' is null then raise exception 'Test failed: fixed expenses flag'; end if;
+  s := public.itape_apply(jsonb_build_object('kind','fixed','description','Fixture rent','amount',90000,'day',31,'thisMonth',true), fixed, 14);
+  due := (date_trunc('month', d::date) + interval '1 month' - interval '1 day')::date;
+  if not exists(select 1 from public.itape_bills b join public.itape_expenses e on e.id = b.operation_id where b.party = 'Fixture rent' and b.status = 'open' and b.direction = 'out' and b.amount = 90000 and b.due_date = due and e.date = due and e.amount = 90000) then raise exception 'Test failed: fixed expense posting'; end if;
+  select count(*) into posted from public.itape_expenses where description = 'Fixture rent';
+  perform public.itape_snapshot();
+  if (select count(*) from public.itape_expenses where description = 'Fixture rent') <> posted then raise exception 'Test failed: fixed expense posted twice'; end if;
+  select id into bill from public.itape_bills where party = 'Fixture rent' and due_date = due;
+  perform public.itape_apply(jsonb_build_object('kind','bill_update','billId',bill,'dueDate',due,'amount',95000), gen_random_uuid(), 15);
+  if (select e.amount from public.itape_expenses e join public.itape_bills b on b.operation_id = e.id where b.id = bill and b.amount = 95000) is distinct from 95000 then raise exception 'Test failed: expense amount change'; end if;
+  blocked := false;
+  begin perform public.itape_apply(jsonb_build_object('kind','bill_update','billId',(select id from public.itape_bills where direction = 'in' and status = 'open' limit 1),'dueDate',due,'amount',1), gen_random_uuid(), 16); exception when raise_exception then blocked := true; end;
+  if not blocked then raise exception 'Test failed: sale bill amount changed'; end if;
+  perform public.itape_apply(jsonb_build_object('kind','fixed','id',fixed,'description','Fixture rent','amount',99000,'day',10), gen_random_uuid(), 16);
+  if (select amount from public.itape_bills where id = bill) <> 95000 then raise exception 'Test failed: posted bill changed'; end if;
+  execute 'reset role';
+  update public.itape_accounts set settings = jsonb_set(settings, '{fixed,0,next}', to_jsonb((due - interval '8 months')::date)) where owner_id = shop;
+  delete from public.itape_bills where party = 'Fixture rent';
+  delete from public.itape_expenses where description = 'Fixture rent';
+  execute 'set local role authenticated';
+  perform public.itape_snapshot();
+  if (select min(date) from public.itape_expenses where description = 'Fixture rent') < (date_trunc('month', d::date) - interval '1 month')::date or (select count(*) from public.itape_expenses where description = 'Fixture rent') < 2 then raise exception 'Test failed: fixed expense catch-up'; end if;
+  s := public.itape_apply(jsonb_build_object('kind','fixed_remove','fixedId',fixed), gen_random_uuid(), 17);
+  if jsonb_array_length(s->'settings'->'fixed') <> 0 or not exists(select 1 from public.itape_bills where party = 'Fixture rent') then raise exception 'Test failed: fixed expense removal'; end if;
   execute 'reset role';
 end;
 $$;
-select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search without accents, website signup, single trial per company, trial expiry keeps data, trial extension, plan pricing, automatic block after tolerance, services without stock, customers, installments, returns, quotes, cancellation, service orders, units, partial payment, stock adjustment' as verification;
+select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search without accents, website signup, single trial per company, trial expiry keeps data, trial extension, plan pricing, automatic block after tolerance, services without stock, customers, installments, returns, quotes, cancellation, service orders, units, partial payment, stock adjustment, fixed expenses' as verification;
 rollback;

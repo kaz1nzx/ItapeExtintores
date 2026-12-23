@@ -107,6 +107,7 @@ import {
   ReturnDialog,
 } from "./operations";
 import BillsPanel, { DueDialog, PayDialog, ReceivableDialog } from "./bills";
+import FixedPanel, { FixedForm, FixedRemoveForm } from "./fixed";
 import CustomersPage, {
   CustomerArchiveDialog,
   CustomerDialog,
@@ -144,6 +145,7 @@ const subtitles: Record<Page, string> = {
 const INSTANT = new Set<Command["kind"]>([
   "company", "goal", "recharge_price", "reminder", "reminder_complete", "product", "archive", "adjustment",
   "sale", "purchase", "batch", "expense", "validity", "validity_renew", "validity_dismiss",
+  "fixed", "fixed_remove",
 ]);
 // Formatadores estáveis para o contador animado (CountUp recebe a função pronta).
 const integer = (n: number) => String(Math.round(n));
@@ -205,7 +207,7 @@ export default function Workspace({
   const [tablePage, setTablePage] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [stockTab, setStockTab] = useState<"products" | "services">("products");
-  const [financeTab, setFinanceTab] = useState<"result" | "in" | "out">("result");
+  const [financeTab, setFinanceTab] = useState<"result" | "in" | "out" | "fixed">("result");
   const [notice, setNotice] = useState<{
     message: string;
     error?: boolean;
@@ -643,7 +645,8 @@ export default function Workspace({
         settings: store.settings,
         products: store.products,
         movements: parts.flatMap((p) => p.movements ?? []),
-        expenses: parts.flatMap((p) => p.expenses ?? []),
+        // Despesas fixas que ainda vão vencer só existem na janela.
+        expenses: mergeRecords(parts.flatMap((p) => p.expenses ?? []), store.expenses),
         quotations: parts.flatMap((p) => p.quotations ?? []),
         validities: parts.flatMap((p) => p.validities ?? []),
         // Lembretes com data futura só existem na janela.
@@ -908,7 +911,10 @@ export default function Workspace({
             : [["Entrada de estoque", { type: "purchase" }], ["Novo produto", { type: "product" }]],
         movements: [["Entrada de estoque", { type: "purchase" }], ["Nova venda", { type: "sale" }]],
         validity: [["Registrar validade", { type: "validity" }]],
-        finance: [["Nova conta a receber", { type: "receivable" }], ["Nova despesa", { type: "expense" }]],
+        finance:
+          financeTab === "fixed"
+            ? [["Nova despesa fixa", { type: "fixed" }]]
+            : [["Nova conta a receber", { type: "receivable" }], ["Nova despesa", { type: "expense" }]],
         reports: [["Nova venda", { type: "sale" }]],
         quotations: [["Nova venda", { type: "sale" }], ["Novo orçamento", { type: "quote" }]],
       };
@@ -1270,6 +1276,7 @@ export default function Workspace({
                   ["result", "Resultado"],
                   ["in", "A receber"],
                   ["out", "A pagar"],
+                  ...(store.settings.fixed ? [["fixed", "Despesas fixas"] as const] : []),
                 ]}
                 value={financeTab}
                 onChange={setFinanceTab}
@@ -1277,7 +1284,8 @@ export default function Workspace({
               />
             </div>
           )}
-          {page === "finance" && financeTab !== "result" && (
+          {page === "finance" && financeTab === "fixed" && <FixedPanel />}
+          {page === "finance" && (financeTab === "in" || financeTab === "out") && (
             <BillsPanel key={financeTab} direction={financeTab} bills={view.bills} from={from} to={to} />
           )}
           {(page === "overview" ||
@@ -2120,6 +2128,8 @@ export default function Workspace({
       case "receivable": return <ReceivableDialog customer={d.customer} />;
       case "pay": return <PayDialog bill={d.bill} />;
       case "due": return <DueDialog bill={d.bill} />;
+      case "fixed": return <FixedForm fixed={d.fixed} />;
+      case "fixed-remove": return <FixedRemoveForm fixed={d.fixed} />;
     }
   }
 }

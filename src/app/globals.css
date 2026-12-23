@@ -6065,6 +6065,18 @@ button.brand::after,
   font-weight: 400;
   opacity: 0.8;
 }
+.fixed-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  font-size: 15px;
+}
+.fixed-total strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
 /* O contador animado é um span dentro do número: herda o corpo grande. */
 .stock-summary strong span {
   font-size: inherit;
@@ -6772,6 +6784,16 @@ button.brand::after,
   }
   .only-wide {
     display: none;
+  }
+}
+@media (max-width: 600px) {
+  /* Quatro abas no Financeiro: cabem no celular ou quebram, sem esconder. */
+  .page-tabs .table-tabs {
+    flex-wrap: wrap;
+    gap: 0 14px;
+    overflow-x: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 @media (max-width: 360px) {

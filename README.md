@@ -40,7 +40,7 @@ Em uso local, `localhost`, `127.0.0.1` e `[::1]` são aceitos como origens equiv
 4. Use **Nova venda** para registrar cliente, quantidade, preço e data. A baixa de estoque acontece na mesma transação da venda. Informe o WhatsApp do cliente e mantenha **Lembrar quando estiver perto de vencer** marcado: os extintores vendidos entram no calendário com vencimento em 12 meses.
    Preencha também as condições de pagamento e, se necessário, as observações. Ao clicar em **Salvar venda e gerar PDF**, o sistema baixa um comprovante numerado, com o nome da loja no alto e os dados da empresa, cliente, data, todos os produtos, quantidades, valores unitários, subtotais e total e abre a aba **Orçamentos** no menu esquerdo. Nela ficam reunidos os orçamentos de todos os períodos, com busca por cliente ou número e botão **Baixar PDF**. O orçamento preserva os dados da venda mesmo que o cadastro do produto seja alterado depois. Se o download falhar, tente novamente pela aba Orçamentos, sem registrar outra venda.
 5. Em **Validades**, acompanhe quem precisa de contato: o cliente aparece 30 dias antes do vencimento, com **Avisar** (abre o WhatsApp com a mensagem pronta), **Renovar** (registra a recarga e abre o próximo ciclo de 12 meses) e dispensa. Recargas feitas fora do sistema entram por **Registrar validade**.
-6. Lance aluguel, transporte e outros gastos em **Financeiro → Nova despesa**. Não lance a compra de extintores novamente como despesa. As parcelas ficam em **Financeiro → A receber** e **A pagar**.
+6. Cadastre aluguel, salários e o que mais se paga todo mês em **Financeiro → Despesas fixas**: a conta entra sozinha em **A pagar**. Outros gastos vão em **Financeiro → Nova despesa**. Não lance a compra de extintores novamente como despesa. As parcelas ficam em **Financeiro → A receber** e **A pagar**.
 7. Em **Relatórios**, selecione semana ou mês e use **Imprimir / PDF**. Para gerar PDF, escolha “Salvar como PDF” na janela de impressão.
 8. Em **Configurações**, use **Baixar cópia dos dados** quando quiser guardar os registros (arquivo JSON).
 
@@ -141,6 +141,7 @@ A página **/admin** é o painel do dono do sistema. Ela lista todas as contas c
 - Calendário de validades: cada venda agenda o vencimento de 12 meses para o cliente; aviso 30 dias antes na Visão geral, no menu e na barra superior; mensagem pronta no WhatsApp; renovação que reinicia o ciclo.
 - Valores de custo, preço e alíquota preservados em cada venda.
 - Despesas operacionais, composição do resultado e dinheiro que entrou e saiu no período.
+- Despesas fixas: cadastradas uma vez, viram uma conta em aberto por mês. São lançadas quando alguém abre o sistema (`itape_private.post_fixed`, sem tarefa agendada): as do mês atual inteiro e as dos próximos 7 dias. Quem ficou meses sem entrar recebe só a partir do mês anterior. Cada conta entra no resultado no dia do vencimento. Alterar ou encerrar vale para as próximas; o valor de uma conta em aberto pode mudar em **A pagar**. Sem o `upgrade.sql` atual, a aba não aparece.
 - Relatórios semanais (sete dias terminando na data escolhida) e mensais (mês calendário, até hoje no mês atual).
 - Relatórios para imprimir ou salvar em PDF, e exportação de todos os dados em JSON.
 - Layout responsivo, navegação sem recarga, feedback imediato, animações discretas e respeito à preferência de movimento reduzido.

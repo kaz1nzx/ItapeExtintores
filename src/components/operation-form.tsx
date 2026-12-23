@@ -33,7 +33,7 @@ const read = (e: FormEvent<HTMLFormElement>) => {
   return { text, number: (n: string) => Number(text(n)), cents: (n: string) => Math.round(Number(text(n)) * 100) };
 };
 // Janela com formulário: título, campos e o botão de salvar.
-function Form({
+export function Form({
   title,
   subtitle,
   submitLabel = "Salvar",
@@ -301,7 +301,7 @@ export function PurchaseForm({ product }: { product?: Product }) {
 }
 
 export function ExpenseForm() {
-  const { store, now } = useShop();
+  const { store, now, open } = useShop();
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(now);
   const total = Math.round(Number(amount) * 100) || 0;
@@ -318,9 +318,26 @@ export function ExpenseForm() {
         ...(plan.payment && !store.legacy ? { payment: plan.payment } : {}),
       })}
     >
+      {store.settings.fixed && (
+        <div className="choice">
+          <div>
+            <strong>Paga todo mês?</strong>
+            <p>Aluguel, salário e internet: cadastre uma vez e a conta entra sozinha.</p>
+          </div>
+          <button type="button" onClick={() => open({ type: "fixed" })}>
+            Despesa fixa
+          </button>
+        </div>
+      )}
       <label>
         Descrição
-        <input name="description" autoFocus required maxLength={120} placeholder="Ex.: Aluguel, luz, combustível" />
+        <input
+          name="description"
+          autoFocus
+          required
+          maxLength={120}
+          placeholder={store.settings.fixed ? "Ex.: Combustível, conserto, material" : "Ex.: Aluguel, luz, combustível"}
+        />
       </label>
       <div className="form-grid">
         <label>

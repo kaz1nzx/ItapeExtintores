@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { CalendarClock, Check, MessageCircle, Plus, Search, Undo2 } from "lucide-react";
+import { CalendarClock, Check, Info, MessageCircle, Plus, Search, Undo2 } from "lucide-react";
 import {
   PAYMENT_METHODS,
   daysBetween,
@@ -8,6 +8,7 @@ import {
   type Bill,
   type Customer,
   type PaymentMethod,
+  type Store,
 } from "@/lib/domain";
 import { whatsappLink } from "@/lib/whatsapp";
 import { matches } from "@/lib/text";
@@ -21,6 +22,13 @@ const FILTERS = [
   ["paid", "Pagas no período"],
 ] as const;
 const sum = (list: Bill[]) => list.reduce((a, b) => a + b.amount, 0);
+
+// Despesa inteira em aberto: o valor ainda pode mudar (a conta de luz do mês).
+const changeable = (store: Store, b: Bill) =>
+  !!store.settings.fixed &&
+  b.direction === "out" &&
+  b.installments === 1 &&
+  store.expenses.some((e) => e.id === b.operationId && !e.cancelledAt && e.amount === b.amount);
 
 // Contas a receber ou a pagar. Em aberto aparecem todas, de qualquer data; as
 // pagas seguem o período escolhido no topo.
@@ -181,11 +189,11 @@ export default function BillsPanel({
                             <button
                               className="icon-button"
                               onClick={() => open({ type: "due", bill: b })}
-                              aria-label={`Mudar vencimento de ${b.party}`}
-                              title="Mudar vencimento"
+                              aria-label={`${changeable(store, b) ? "Mudar valor ou vencimento" : "Mudar vencimento"} de ${b.party}`}
+                              title={changeable(store, b) ? "Mudar valor ou vencimento" : "Mudar vencimento"}
                             >
                               <CalendarClock size={16} />
-                              <span className="action-text">Mudar data</span>
+                              <span className="action-text">{changeable(store, b) ? "Alterar" : "Mudar data"}</span>
                             </button>
                             <button
                               className="text-button"
@@ -239,7 +247,7 @@ export default function BillsPanel({
 }
 
 export function PayDialog({ bill }: { bill: Bill }) {
-  const { close, open, now } = useShop();
+  const { store, close, open, now } = useShop();
   const { busy, error, submit } = useSubmit();
   const [method, setMethod] = useState<PaymentMethod>(bill.method || "pix");
   const [amount, setAmount] = useState((bill.amount / 100).toFixed(2));
@@ -283,6 +291,17 @@ export function PayDialog({ bill }: { bill: Bill }) {
               <MethodSelect value={method} onChange={setMethod} />
             </label>
           </div>
+          {changeable(store, bill) && (
+            <p className="hint">
+              <Info size={16} />
+              <span>
+                A conta deste mês veio com outro valor?{" "}
+                <button type="button" className="text-button" onClick={() => open({ type: "due", bill })}>
+                  Mudar o valor
+                </button>
+              </span>
+            </p>
+          )}
           {cents > 0 && cents < bill.amount && (
             <div className="form-total">
               <span>Continua em aberto</span>
@@ -314,20 +333,41 @@ export function PayDialog({ bill }: { bill: Bill }) {
   );
 }
 export function DueDialog({ bill }: { bill: Bill }) {
-  const { close } = useShop();
+  const { store, close } = useShop();
   const { busy, error, submit } = useSubmit();
+  const priced = changeable(store, bill);
   return (
-    <Modal title="Mudar vencimento" subtitle={`${bill.party} · ${money(bill.amount)}`} close={close} busy={busy}>
+    <Modal title={priced ? "Mudar valor ou vencimento" : "Mudar vencimento"} subtitle={`${bill.party} · ${money(bill.amount)}`} close={close} busy={busy}>
       <form
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
-          const dueDate = String(new FormData(e.currentTarget).get("dueDate"));
-          submit({ kind: "bill_update", billId: bill.id, dueDate });
+          const f = new FormData(e.currentTarget);
+          submit({
+            kind: "bill_update",
+            billId: bill.id,
+            dueDate: String(f.get("dueDate")),
+            ...(priced ? { amount: Math.round(Number(f.get("amount")) * 100) } : {}),
+          });
         }}
       >
         <fieldset disabled={busy}>
+          {priced && (
+            <label>
+              Valor desta conta (R$)
+              <input
+                type="number"
+                name="amount"
+                defaultValue={(bill.amount / 100).toFixed(2)}
+                min="0.01"
+                max="1000000"
+                step="0.01"
+                required
+                autoFocus
+              />
+            </label>
+          )}
           <label>
-            Novo vencimento
+            {priced ? "Vencimento" : "Novo vencimento"}
             <input
               type="date"
               name="dueDate"
@@ -335,10 +375,10 @@ export function DueDialog({ bill }: { bill: Bill }) {
               min="2000-01-01"
               max="2100-12-31"
               required
-              autoFocus
+              autoFocus={!priced}
             />
           </label>
-          <FormFooter error={error} busy={busy} submit="Salvar vencimento" />
+          <FormFooter error={error} busy={busy} submit={priced ? "Salvar conta" : "Salvar vencimento"} />
         </fieldset>
       </form>
     </Modal>

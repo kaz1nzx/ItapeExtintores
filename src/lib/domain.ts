@@ -88,7 +88,12 @@ export type Reminder = {
 export type Settings = {
   goals?: Record<string, number>;
   rechargePrice?: number;
+  // Ausente em um banco sem a atualização.
+  fixed?: FixedExpense[];
 };
+// Despesa de todo mês (aluguel, salário). `next` é o vencimento da próxima
+// conta que ainda não foi lançada.
+export type FixedExpense = { id: string; description: string; amount: number; day: number; next: string };
 // Totais da conta inteira, para o que a janela de dados não alcança.
 export type StoreCounts = {
   sales: number;
@@ -331,6 +336,29 @@ export function addMonths(date: string, months: number) {
   // meses vira 28/02, e o servidor e a tela sempre concordam na data.
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+// Vencimento no mês da data informada; dia 31 cai no último dia dos meses curtos.
+export const fixedDue = (monthOf: string, day: number) => {
+  const last = Number(daysBefore(addMonths(`${monthOf.slice(0, 7)}-01`, 1), 1).slice(8));
+  return `${monthOf.slice(0, 7)}-${String(Math.min(day, last)).padStart(2, "0")}`;
+};
+const nextFixedDue = (due: string, day: number) => fixedDue(addMonths(`${due.slice(0, 7)}-01`, 1), day);
+// Primeira conta de uma despesa fixa nova. Se o dia já passou, começa no mês
+// seguinte, a menos que a pessoa peça para lançar também a deste mês.
+export function firstFixedDue(day: number, thisMonth: boolean, now = today()) {
+  const due = fixedDue(now, day);
+  return due < now && !thisMonth ? nextFixedDue(due, day) : due;
+}
+// Contas a lançar agora: as do mês atual inteiro e as dos próximos 7 dias. Quem
+// ficou meses sem entrar recebe só a partir do mês anterior.
+export function dueFixed(item: FixedExpense, now = today()) {
+  const start = `${now.slice(0, 7)}-01`;
+  const until = [daysBefore(addMonths(start, 1), 1), daysBefore(now, -7)].sort()[1];
+  const oldest = addMonths(start, -1);
+  const dates: string[] = [];
+  let next = item.next;
+  for (; next <= until; next = nextFixedDue(next, item.day)) if (next >= oldest) dates.push(next);
+  return { dates, next };
 }
 export const daysBetween = (from: string, to: string) =>
   Math.round(
@@ -628,10 +656,12 @@ export const commandSchema = z.discriminatedUnion("kind", [
     amount: cents.refine((v) => v > 0, "Informe um valor maior que zero."),
   }),
   z.object({ kind: z.literal("bill_reopen"), billId: text }),
+  // O valor só muda em uma despesa inteira em aberto: a conta de luz do mês.
   z.object({
     kind: z.literal("bill_update"),
     billId: text,
     dueDate: anyDate("Informe o novo vencimento."),
+    amount: cents.refine((v) => v > 0, "Informe um valor maior que zero.").optional(),
   }),
   // Validade registrada à mão: recargas e extintores que não passaram por uma
   // venda no sistema.
@@ -653,6 +683,17 @@ export const commandSchema = z.discriminatedUnion("kind", [
     date,
     payment: payment.optional(),
   }),
+  // Despesa de todo mês. Com `id`, altera as próximas contas; as já lançadas
+  // ficam como estão.
+  z.object({
+    kind: z.literal("fixed"),
+    id: text.optional(),
+    description: text,
+    amount: cents.refine((v) => v > 0, "Informe um valor maior que zero."),
+    day: z.number("Informe um dia de 1 a 31.").int("Informe um dia de 1 a 31.").min(1, "Informe um dia de 1 a 31.").max(31, "Informe um dia de 1 a 31."),
+    thisMonth: z.boolean().optional(),
+  }),
+  z.object({ kind: z.literal("fixed_remove"), fixedId: text }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 // Confere uma operação antes de enviar. As mensagens próprias ("Informe um

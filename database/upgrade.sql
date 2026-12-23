@@ -32,6 +32,8 @@
 --      extintores dos clientes e ordens de serviço. Na primeira aplicação, cada
 --      nome já usado vira um cliente, e vendas, compras e despesas antigas
 --      entram no financeiro como pagas na própria data.
+--  11. Despesas fixas (aluguel, salário): cadastradas uma vez, entram sozinhas
+--      em contas a pagar todo mês. O valor de uma despesa em aberto pode mudar.
 
 alter table public.itape_accounts add column if not exists company jsonb
   check (company is null or jsonb_typeof(company) = 'object');
@@ -792,6 +794,53 @@ language sql set search_path = '' as $$
   where p.id = product and p.owner_id = uid and not p.service;
 $$;
 
+-- Vencimento de uma despesa fixa no mês da data; dia 31 cai no último dia dos
+-- meses curtos.
+create or replace function itape_private.fixed_due(month_of date, due_day integer) returns date
+language sql immutable set search_path = '' as $$
+  select make_date(extract(year from month_of)::integer, extract(month from month_of)::integer,
+    least(due_day, extract(day from (make_date(extract(year from month_of)::integer, extract(month from month_of)::integer, 1) + interval '1 month' - interval '1 day'))::integer));
+$$;
+
+-- Lança as contas das despesas fixas: as do mês atual inteiro e as dos próximos
+-- 7 dias. Quem ficou meses sem entrar recebe só a partir do mês anterior.
+-- 'next' avança junto, com a conta travada: abrir em duas telas não repete.
+create or replace function itape_private.post_fixed() returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  local_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  month_start date := local_today - (extract(day from local_today)::integer - 1);
+  until date := greatest((month_start + interval '1 month' - interval '1 day')::date, local_today + 7);
+  oldest date := (month_start - interval '1 month')::date;
+  list jsonb;
+  item jsonb;
+  posted jsonb := '[]'::jsonb;
+  due date;
+  expense uuid;
+begin
+  if uid is null or not itape_private.account_active() then return; end if;
+  if not exists(select 1 from public.itape_accounts a, jsonb_array_elements(coalesce(a.settings->'fixed', '[]'::jsonb)) f where a.owner_id = uid and (f->>'next')::date <= until) then return; end if;
+  select settings->'fixed' into list from public.itape_accounts where owner_id = uid for update;
+  for item in select value from jsonb_array_elements(coalesce(list, '[]'::jsonb)) loop
+    due := (item->>'next')::date;
+    while due <= until loop
+      if due >= oldest then
+        expense := gen_random_uuid();
+        insert into public.itape_expenses(id, owner_id, description, amount, date, actor) values(expense, uid, item->>'description', (item->>'amount')::bigint, due, 'Despesa fixa');
+        insert into public.itape_bills(owner_id, direction, operation_id, party, description, amount, due_date)
+        values(uid, 'out', expense, item->>'description', 'Despesa fixa', (item->>'amount')::bigint, due);
+      end if;
+      due := itape_private.fixed_due((due - (extract(day from due)::integer - 1) + interval '1 month')::date, (item->>'day')::integer);
+    end loop;
+    posted := posted || jsonb_build_array(item || jsonb_build_object('next', due));
+  end loop;
+  update public.itape_accounts set settings = settings || jsonb_build_object('fixed', posted) where owner_id = uid;
+end;
+$$;
+revoke all on function itape_private.fixed_due(date, integer), itape_private.post_fixed() from public, anon, authenticated;
+grant execute on function itape_private.post_fixed() to authenticated;
+
 create or replace function itape_private.apply_command(command jsonb, request_id uuid, expected_version integer)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -1125,8 +1174,47 @@ begin
     update public.itape_bills set status = 'open', paid_on = null where id = (command->>'billId')::uuid and owner_id = uid and status = 'paid' and description <> 'Devolução ao cliente';
     if not found then raise exception 'Conta não encontrada ou já em aberto.'; end if;
   elsif k = 'bill_update' then
-    update public.itape_bills set due_date = (command->>'dueDate')::date where id = (command->>'billId')::uuid and owner_id = uid and status = 'open';
+    select * into bill from public.itape_bills where id = (command->>'billId')::uuid and owner_id = uid and status = 'open' for update;
     if not found then raise exception 'Conta não encontrada ou já resolvida.'; end if;
+    -- O valor só muda em uma despesa inteira em aberto, junto com a despesa.
+    price_cents := coalesce((command->>'amount')::bigint, bill.amount);
+    if price_cents <> bill.amount then
+      if price_cents < 1 or price_cents > 100000000 then raise exception 'Informe um valor maior que zero.'; end if;
+      update public.itape_expenses set amount = price_cents where id = bill.operation_id and owner_id = uid and cancelled_at is null and amount = bill.amount and bill.installments = 1;
+      if not found then raise exception 'Só é possível mudar o valor de uma despesa inteira em aberto.'; end if;
+    end if;
+    update public.itape_bills set due_date = (command->>'dueDate')::date, amount = price_cents where id = bill.id;
+
+  -- Despesa de todo mês. A alteração vale para as próximas contas; as já
+  -- lançadas ficam como estão. Quem lança é post_fixed.
+  elsif k = 'fixed' then
+    price_cents := (command->>'amount')::bigint;
+    q := (command->>'day')::integer;
+    if length(trim(coalesce(command->>'description', ''))) not between 1 and 120 or price_cents is null or price_cents not between 1 and 100000000 or q is null or q not between 1 and 31 then
+      raise exception 'Confira a descrição, o valor e o dia da despesa fixa.';
+    end if;
+    select coalesce(settings->'fixed', '[]'::jsonb) into list from public.itape_accounts where owner_id = uid;
+    if command->>'id' is not null then
+      select value into item from jsonb_array_elements(list) where value->>'id' = command->>'id';
+      if not found then raise exception 'Despesa fixa não encontrada.'; end if;
+      item := item || jsonb_build_object('description', trim(command->>'description'), 'amount', price_cents, 'day', q, 'next', itape_private.fixed_due((item->>'next')::date, q));
+      select jsonb_agg(case when f.value->>'id' = command->>'id' then item else f.value end order by f.ordinality) into list from jsonb_array_elements(list) with ordinality f;
+    else
+      if jsonb_array_length(list) >= 60 then raise exception 'Limite de 60 despesas fixas atingido.'; end if;
+      -- Dia que já passou começa no mês seguinte, a menos que a pessoa peça.
+      other_date := itape_private.fixed_due(local_today, q);
+      if other_date < local_today and not coalesce((command->>'thisMonth')::boolean, false) then
+        other_date := itape_private.fixed_due((local_today - (extract(day from local_today)::integer - 1) + interval '1 month')::date, q);
+      end if;
+      list := list || jsonb_build_array(jsonb_build_object('id', request_id, 'description', trim(command->>'description'), 'amount', price_cents, 'day', q, 'next', other_date));
+    end if;
+    update public.itape_accounts set settings = settings || jsonb_build_object('fixed', list) where owner_id = uid;
+    perform itape_private.post_fixed();
+  elsif k = 'fixed_remove' then
+    select coalesce(settings->'fixed', '[]'::jsonb) into list from public.itape_accounts where owner_id = uid;
+    if not exists(select 1 from jsonb_array_elements(list) where value->>'id' = command->>'fixedId') then raise exception 'Despesa fixa não encontrada.'; end if;
+    select coalesce(jsonb_agg(f.value order by f.ordinality), '[]'::jsonb) into list from jsonb_array_elements(list) with ordinality f where f.value->>'id' <> command->>'fixedId';
+    update public.itape_accounts set settings = settings || jsonb_build_object('fixed', list) where owner_id = uid;
 
   elsif k = 'reminder' then
     movement_date := (command->>'date')::date;
@@ -1190,18 +1278,21 @@ create index if not exists itape_validities_owner_start on public.itape_validiti
 create index if not exists itape_validities_owner_pending on public.itape_validities(owner_id, due_date) where status = 'pending';
 
 create or replace function public.itape_snapshot() returns jsonb
-language plpgsql stable security invoker set search_path = '' as $$
+language plpgsql volatile security invoker set search_path = '' as $$
 declare
   uid uuid := (select auth.uid());
   local_today date := (now() at time zone 'America/Sao_Paulo')::date;
   window_start date := (date_trunc('month', (now() at time zone 'America/Sao_Paulo')::date) - interval '1 month')::date;
 begin
   if not itape_private.account_active() then raise exception 'Acesso suspenso. Entre em contato para reativar sua assinatura.'; end if;
+  -- As despesas fixas do mês entram aqui: não há tarefa agendada no banco.
+  perform itape_private.post_fixed();
   return jsonb_build_object(
     'since', window_start,
     'version', coalesce((select version from public.itape_accounts where owner_id = uid), 0),
     'company', (select company from public.itape_accounts where owner_id = uid),
-    'settings', coalesce((select settings from public.itape_accounts where owner_id = uid), '{}'::jsonb),
+    -- 'fixed' sempre presente: é como a tela sabe que o banco tem despesas fixas.
+    'settings', '{"fixed": []}'::jsonb || coalesce((select settings from public.itape_accounts where owner_id = uid), '{}'::jsonb),
     'products', coalesce((select jsonb_agg(itape_private.product_json(p) order by p.sku) from public.itape_products p where owner_id = uid), '[]'::jsonb),
     'movements', coalesce((select jsonb_agg(itape_private.movement_json(m) order by m.date, m.created_at) from public.itape_movements m where owner_id = uid and m.date >= window_start), '[]'::jsonb),
     'expenses', coalesce((select jsonb_agg(itape_private.expense_json(e) order by e.date, e.created_at) from public.itape_expenses e where owner_id = uid and e.date >= window_start), '[]'::jsonb),

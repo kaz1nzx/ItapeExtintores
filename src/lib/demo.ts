@@ -3,6 +3,7 @@ import {
   VALIDITY_MONTHS,
   addMonths,
   daysBefore,
+  fixedDue,
   itemName,
   today,
   type Bill,
@@ -15,6 +16,7 @@ import {
   type Unit,
   type Validity,
 } from "./domain";
+import { postFixed } from "./apply";
 
 // Loja fictícia da demonstração.
 const DEMO_COMPANY = {
@@ -303,14 +305,20 @@ export function demoStore(): Store {
       units: units.slice(0, 3).map(({ id: unitId, type, capacity, serial, location }) => ({ unitId, type, capacity, serial, location })),
     },
   ];
-  return {
+  const store: Store = {
     version: 0,
     customers,
     bills,
     units,
     orders,
     company: DEMO_COMPANY,
-    settings: { goals: { [today().slice(0, 7)]: 1800000 }, rechargePrice: 4500 },
+    settings: {
+      goals: { [today().slice(0, 7)]: 1800000 },
+      rechargePrice: 4500,
+      fixed: ([["Aluguel", 120000, 5], ["Internet", 9990, 15], ["Contador", 35000, 20]] as const).map(([description, amount, day], i) => ({
+        id: `demo-fixa-${i}`, description, amount, day, next: fixedDue(addMonths(`${today().slice(0, 7)}-01`, -1), day),
+      })),
+    },
     products,
     validities: [...history, ...fromSales],
     reminders: [],
@@ -320,4 +328,9 @@ export function demoStore(): Store {
     ),
     expenses,
   };
+  postFixed(store);
+  // As que já venceram foram pagas no dia.
+  for (const b of store.bills)
+    if (b.description === "Despesa fixa" && b.dueDate < today()) Object.assign(b, { status: "paid", paidOn: b.dueDate, method: "pix" });
+  return store;
 }
