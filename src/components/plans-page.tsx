@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { money } from "@/lib/domain";
 import { supportLink } from "@/lib/admin";
+import { PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
+import HelpLink from "./help-link";
 import { daysText } from "@/lib/signup";
 import { planMonths, planName, planPrice, type PlanOption } from "@/lib/plans";
 import { dueLabel, paymentMessage, subscribeMessage, type Subscription } from "@/lib/subscription";
@@ -28,7 +30,7 @@ export type PlansAccount = {
   reused: boolean;
 };
 
-const included: { icon: LucideIcon; title: string; text: string }[] = [
+export const included: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: Boxes, title: "Estoque e serviços", text: "Custo médio, estoque mínimo e aviso do que precisa repor." },
   { icon: ShoppingCart, title: "Vendas", text: "À vista ou em parcelas, com baixa no estoque na hora." },
   { icon: FileText, title: "Orçamentos em PDF", text: "Com os dados da sua empresa, do envio à aprovação." },
@@ -161,12 +163,12 @@ export default function PlansPage({
   const steps = account
     ? [
         ["Escolha o plano", support ? "O botão abre uma conversa no WhatsApp com a mensagem pronta." : "Mensal, semestral ou anual. O sistema é o mesmo."],
-        ["Combine o pagamento", "A forma de pagar é acertada direto com quem atende você."],
+        ["Pague por Pix", support ? `Você recebe a chave pelo WhatsApp. ${SUPPORT_HOURS}` : "Peça a chave a quem atende você."],
         ["Use o sistema", "Com o pagamento registrado, o acesso fica liberado até o novo vencimento."],
       ]
     : [
         ["Crie sua conta", trial ? `Você testa o sistema completo por ${daysText(trialDays)}, sem pagar nada.` : "Com os dados da sua empresa, em poucos minutos."],
-        ["Escolha o plano", "Mensal, semestral ou anual. A forma de pagar é combinada pelo WhatsApp."],
+        ["Escolha o plano", `Mensal, semestral ou anual. ${PIX_ONLY}`],
         ["Continue de onde parou", "Tudo o que você cadastrou no teste continua lá."],
       ];
   const questions = [
@@ -178,6 +180,7 @@ export default function PlansPage({
           ["O que acontece se eu não assinar?", "O acesso pausa no fim do teste. Nada do que você cadastrou é apagado, e tudo volta quando você assinar."],
         ]
       : []),
+    ["Quais são as formas de pagamento?", `${PIX_ONLY} ${support ? "A chave é enviada pelo WhatsApp." : "Peça a chave a quem atende você."}`],
     ["A cobrança é automática?", "Não. O sistema avisa 3 dias antes do vencimento e você decide se renova."],
     ["Posso trocar de plano depois?", "Sim. Na hora de renovar, escolha outro plano. Ele começa a contar do seu vencimento atual."],
   ];
@@ -185,7 +188,7 @@ export default function PlansPage({
     <div className="plans-page">
       <header className="plans-hero">
         <div className="plans-bar">
-          <Link href={account ? "/app" : "/login"} className="brand">
+          <Link href={account ? "/app" : "/"} className="brand">
             <span className="brand-mark">
               <Flame />
             </span>
@@ -213,7 +216,7 @@ export default function PlansPage({
         </div>
         <div className="plans-intro">
           <span className="eyebrow">Planos e assinatura</span>
-          <h1>O sistema completo. Você escolhe como pagar.</h1>
+          <h1>O sistema completo. Você escolhe o período.</h1>
           <p>
             Os três planos têm as mesmas funções. Quanto maior o período, menor
             o valor por mês.
@@ -288,6 +291,19 @@ export default function PlansPage({
             ))}
           </section>
         </div>
+        {!account && (
+          <section className="plans-ask">
+            <div>
+              <h2>Ficou com dúvida?</h2>
+              <p>
+                {support
+                  ? `Fale com uma pessoa pelo WhatsApp antes de decidir. ${SUPPORT_HOURS}`
+                  : `Crie a conta e teste. ${PIX_ONLY}`}
+              </p>
+            </div>
+            <HelpLink support={support} message="Olá! Tenho uma dúvida sobre os planos do ExtinPro." className="button whatsapp" />
+          </section>
+        )}
         <footer className="plans-foot">
           {account ? (
             <span>Conectado como {account.email}</span>
@@ -297,6 +313,10 @@ export default function PlansPage({
               com dados fictícios.
             </span>
           )}
+          <span className="footer-links">
+            <Link href="/privacidade">Privacidade</Link>
+            <Link href="/termos">Termos de uso</Link>
+          </span>
         </footer>
       </main>
     </div>

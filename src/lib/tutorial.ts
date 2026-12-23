@@ -1,19 +1,11 @@
-// Texto do tutorial de navegação, na ordem do menu. Cada parte abre a tela de
-// que fala. Mudou um botão ou campo do sistema? Mude aqui também.
-export type TutorialPage =
-  | "overview"
-  | "customers"
-  | "orders"
-  | "stock"
-  | "movements"
-  | "validity"
-  | "finance"
-  | "reports"
-  | "quotations"
-  | "settings";
+import type { Page } from "./pages";
+
+// Texto do tutorial de navegação. Cada parte abre a tela de que fala. O começo
+// de cada tela também vira a dica da primeira visita (screen-tip). Mudou um
+// botão ou campo do sistema? Mude aqui também.
 type Item = readonly [name: string, text: string];
 export type TutorialStep = {
-  page: TutorialPage;
+  page: Page;
   title: string;
   // Para que serve a tela, em uma ou duas frases.
   text: string;
@@ -22,18 +14,66 @@ export type TutorialStep = {
   care?: string;
 };
 
+// Primeira vez no sistema: só o que é preciso para começar.
+export const TUTORIAL_START: TutorialStep[] = [
+  {
+    page: "overview",
+    title: "Bem-vindo ao ExtinPro",
+    text: "Aqui você cuida do estoque, das vendas e avisa o cliente na hora da recarga. São só três partes.",
+    groups: [
+      {
+        title: "Onde fica cada coisa",
+        items: [
+          ["Menu", "Leva a todas as telas. No celular, toque em Menu, no alto à esquerda."],
+          ["Botão vermelho", "É a ação principal de cada tela, como Nova venda ou Novo produto."],
+        ],
+      },
+    ],
+  },
+  {
+    page: "overview",
+    title: "Por onde começar",
+    text: "Siga o quadro Primeiros passos, na Visão geral. Ele leva você a cada um destes.",
+    groups: [
+      {
+        title: "A ordem certa",
+        items: [
+          ["1. Produtos", "Cadastre o que você vende, com o preço."],
+          ["2. Entrada de estoque", "Informe quantos você tem hoje. Sem isso, a venda não é aceita."],
+          ["3. Primeira venda", "O estoque baixa e o comprovante em PDF sai sozinho."],
+        ],
+      },
+    ],
+  },
+  {
+    page: "overview",
+    title: "Se tiver dúvida",
+    text: "Cada tela mostra uma dica curta na primeira vez que você abre.",
+    groups: [
+      {
+        title: "Onde pedir ajuda",
+        items: [
+          ["Tutorial", "No fim do menu. Explica cada tela, botão por botão, quando você quiser."],
+          ["Errou um registro?", "Vendas e compras podem ser canceladas em Movimentações. Tudo volta como estava."],
+        ],
+      },
+    ],
+  },
+];
+
+// Guia completo, na ordem do menu.
 export const TUTORIAL: TutorialStep[] = [
   {
     page: "overview",
     title: "Bem-vindo ao ExtinPro",
-    text: "Este tutorial mostra onde colocar cada informação e o que cada botão faz. Leia com calma: cada parte abre a tela de verdade ao lado.",
+    text: "Este guia mostra onde colocar cada informação e o que cada botão faz. Escolha o assunto no alto ou siga na ordem.",
     groups: [
       {
         title: "Como se localizar",
         items: [
-          ["Menu", "Fica à esquerda e leva a todas as telas. No celular, toque nos três tracinhos no alto da tela."],
+          ["Menu", "Fica à esquerda e leva a todas as telas. No celular, toque em Menu, no alto da tela."],
           ["Botões do topo", "Cada tela tem seus botões de cadastro à direita do título. O vermelho é o mais usado."],
-          ["Sino e calendário", "No alto, à direita. O sino mostra produtos acabando; o calendário, extintores a vencer e lembretes."],
+          ["Repor e Avisos", "Aparecem no alto quando há algo a fazer. Repor mostra produtos acabando; Avisos, extintores a vencer e lembretes."],
         ],
       },
     ],
@@ -41,12 +81,12 @@ export const TUTORIAL: TutorialStep[] = [
   {
     page: "settings",
     title: "Configurações: sua empresa",
-    text: "Comece por aqui. Estes dados saem nos seus orçamentos e nas ordens de serviço.",
+    text: "Estes dados saem nos seus orçamentos e nas ordens de serviço.",
     groups: [
       {
         title: "O que preencher",
         items: [
-          ["Sua empresa", "Nome, CNPJ, endereço, telefone e e-mail. Confira tudo e clique em Salvar dados da empresa."],
+          ["Sua empresa", "Nome, CNPJ, endereço, telefone e e-mail. Confira tudo e toque em Salvar dados da empresa."],
         ],
       },
     ],
@@ -60,8 +100,8 @@ export const TUTORIAL: TutorialStep[] = [
       {
         title: "O que preencher",
         items: [
-          ["Novo produto", "Para o que tem quantidade, como extintores, placas e suportes. Informe nome, código, capacidade, custo, preço e imposto."],
-          ["Estoque mínimo", "Quando a quantidade chega nesse número, o sistema avisa que é hora de repor."],
+          ["Novo produto", "Para o que tem quantidade, como extintores, placas e suportes. Informe o nome, o tamanho, quanto você paga e o preço de venda."],
+          ["Avisar quando restarem", "É o estoque mínimo. Quando a quantidade chega nesse número, o sistema avisa que é hora de repor."],
           ["Aba Serviços → Novo serviço", "Para recarga, manutenção, teste e visita. Serviço não tem quantidade."],
           ["Avisar o cliente depois de (meses)", "Quando o cliente deve voltar. Use 12 para recarga e 0 para não avisar."],
         ],
@@ -69,8 +109,8 @@ export const TUTORIAL: TutorialStep[] = [
       {
         title: "O que cada botão faz",
         items: [
-          ["Entrada de estoque", "Registra a compra do fornecedor: soma as quantidades e atualiza o custo."],
-          ["Ajustar estoque", "Na linha do produto. Corrige a contagem ou dá baixa em perda, avaria e uso da loja."],
+          ["Entrada de estoque ou Dar entrada", "Registra a compra do fornecedor: soma as quantidades e atualiza o custo."],
+          ["Ajustar estoque", "Junto de cada produto. Corrige a contagem ou dá baixa em perda, avaria e uso da loja."],
         ],
       },
     ],
@@ -112,10 +152,10 @@ export const TUTORIAL: TutorialStep[] = [
       {
         title: "O que cada botão faz",
         items: [
-          ["Baixar PDF e Enviar resumo", "O PDF é o documento para o cliente. O resumo abre o WhatsApp com a mensagem pronta."],
-          ["Cliente aprovou ou Cliente recusou", "Anota a resposta, para você saber o que ainda está em aberto."],
+          ["Enviar no WhatsApp", "Abre a conversa com a mensagem pronta. Para mandar o documento, use Baixar PDF."],
+          ["Cliente aprovou ou Cliente recusou", "Em Mais opções. Anota a resposta, para você saber o que ainda está em aberto."],
           ["Registrar venda", "Transforma o orçamento em venda, sem digitar de novo."],
-          ["Abrir ordem", "Use quando ainda há serviço a fazer antes de entregar."],
+          ["Abrir ordem de serviço", "Em Mais opções. Use quando ainda há serviço a fazer antes de entregar."],
         ],
       },
     ],
@@ -153,14 +193,14 @@ export const TUTORIAL: TutorialStep[] = [
         items: [
           ["Nova venda", "Para a venda direta, sem orçamento antes. Informe o cliente, os itens e a data."],
           ["Pagamento", "À vista, a prazo ou em parcelas. O que ficar a prazo vai sozinho para Financeiro → A receber."],
-          ["Agendar lembrete de validade", "Deixe marcado para o sistema avisar quando o extintor do cliente vencer."],
+          ["Lembrar quando estiver perto de vencer", "Deixe marcado para o sistema avisar quando o extintor do cliente vencer."],
         ],
       },
       {
         title: "O que cada botão faz",
         items: [
           ["Abrir", "Mostra os itens e os pagamentos daquele registro."],
-          ["Cancelar lançamento", "Só para o que foi registrado por engano. O estoque e o dinheiro voltam como estavam."],
+          ["Cancelar venda", "Só para o que foi registrado por engano. O estoque e o dinheiro voltam como estavam."],
           ["Registrar devolução", "Para quando o cliente traz o item de volta."],
         ],
       },
@@ -176,7 +216,7 @@ export const TUTORIAL: TutorialStep[] = [
         title: "O que preencher",
         items: [
           ["Registrar validade", "Para extintores vendidos ou recarregados fora do sistema. Os vendidos aqui entram sozinhos."],
-          ["Lembrete", "Clique em um dia do calendário para anotar um compromisso, como uma visita."],
+          ["Lembrete", "Toque em um dia do calendário para anotar um compromisso, como uma visita."],
         ],
       },
       {
@@ -237,7 +277,7 @@ export const TUTORIAL: TutorialStep[] = [
         items: [
           ["Assinatura", "Mostra até quando o seu teste ou plano vale. A mesma data fica sempre à vista no menu."],
           ["Ver planos", "Abre a página com os planos mensal, semestral e anual, e o botão para assinar ou renovar."],
-          ["Exportar dados", "Baixa uma cópia dos seus registros para guardar."],
+          ["Baixar cópia dos dados", "Baixa uma cópia dos seus registros para guardar."],
           ["Tutorial", "Ficou com dúvida? Abra este tutorial de novo pelo botão Tutorial, no fim do menu."],
         ],
       },

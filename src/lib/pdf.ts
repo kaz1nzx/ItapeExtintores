@@ -67,18 +67,24 @@ export async function createDocument(
       y += 5.5;
     }
   }
+  // Quem recebe o documento conhece a loja, não o sistema: o nome dela abre a
+  // página. Nome comprido diminui antes de quebrar em mais linhas.
+  const name = clean([company.name, company.suffix].filter(Boolean).join(" ")) || "ExtinPro";
+  let size = 20, title: string[];
+  do {
+    font(size, true);
+    title = doc.splitTextToSize(name, 118) as string[];
+  } while (title.length > 1 && (size -= 2) >= 14);
+  const step = size * 0.45;
   doc.setFillColor(221, 53, 25);
-  doc.rect(LEFT, y - 6, 3, 16, "F");
-  font(20, true);
-  doc.text("ExtinPro", LEFT + 8, y + 2);
+  doc.rect(LEFT, y - 6, 3, Math.max(16, title.length * step + 6), "F");
+  title.forEach((line, i) => doc.text(line, LEFT + 8, y + (title.length > 1 ? 0 : 3) + i * step));
   font(9);
   doc.text(kind[0], RIGHT, y, { align: "right" });
   doc.text(number, RIGHT, y + 6, { align: "right" });
-  y += 20;
-  const name = [company.name, company.suffix].filter(Boolean).join(" ");
+  y += Math.max(20, title.length * step + 10);
   const address = [company.address, company.city].filter(Boolean).join(" · ");
   const contact = [company.email, company.contact && `Contato: ${company.contact}`].filter(Boolean).join(" · ");
-  if (name) paragraph(name, 10, true);
   if (company.cnpj) paragraph(`CNPJ: ${company.cnpj}`, 9);
   if (address) paragraph(address, 9);
   if (contact) paragraph(contact, 9);

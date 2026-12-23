@@ -65,14 +65,11 @@ export async function POST(request: Request) {
         403,
       );
     // Falha do Supabase ou da rede não é tentativa de senha.
-    if (error.status && error.status >= 400 && error.status < 500) {
-      byEmail.fail(email);
-      if (ip) byIp.fail(ip);
-    }
-    return json(
-      { error: "Não foi possível entrar. Confira suas credenciais e a conexão." },
-      401,
-    );
+    if (!error.status || error.status < 400 || error.status >= 500)
+      return json({ error: "Não foi possível entrar agora. Confira sua internet e tente de novo." }, 503);
+    byEmail.fail(email);
+    if (ip) byIp.fail(ip);
+    return json({ error: "E-mail ou senha incorretos. Confira e tente de novo." }, 401);
   }
   byEmail.reset(email);
   return json({ ok: true });

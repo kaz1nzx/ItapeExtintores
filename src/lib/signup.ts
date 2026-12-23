@@ -11,8 +11,8 @@ export const passwordSchema = z
 const filled = (max: number, message: string) =>
   z.string().trim().min(1, message).max(max, message);
 
-// Os mesmos campos de Configurações → Sua empresa. Lá só o nome é obrigatório;
-// no cadastro também o que identifica a empresa e permite falar com ela.
+// Só o que identifica a loja e permite falar com ela. Responsável, endereço e
+// cidade ficam para depois, em Configurações, antes do primeiro orçamento.
 export const signupSchema = z.object({
   email: z.email("Informe um e-mail de acesso válido.").max(254).transform((v) => v.toLowerCase()),
   password: passwordSchema,
@@ -24,13 +24,10 @@ export const signupSchema = z.object({
       .max(30, "Informe um CNPJ válido.")
       .refine(validCnpj, "Informe um CNPJ válido. Confira os números digitados.")
       .transform(formatCnpj),
-    contact: filled(120, "Informe o nome do responsável."),
-    address: filled(240, "Informe o endereço da empresa."),
-    city: filled(120, "Informe a cidade, a UF e o CEP."),
     email: z.union([z.literal(""), z.email("Informe um e-mail da empresa válido.").max(254)]),
     phone: companySchema.shape.phone.refine(
       (v) => [10, 11, 12, 13].includes(v.replace(/\D/g, "").length),
-      "Informe um telefone válido, com DDD.",
+      "Informe um número válido, com DDD.",
     ),
   }),
 });

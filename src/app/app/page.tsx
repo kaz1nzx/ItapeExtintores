@@ -5,10 +5,15 @@ import Suspended from "@/components/suspended";
 import Paywall from "@/components/paywall";
 import { missingFunction, supportNumber } from "@/lib/admin";
 import type { Store } from "@/lib/domain";
+import { requested } from "@/lib/pages";
 import { NO_SUBSCRIPTION, type Access } from "@/lib/subscription";
 import { planOptions } from "@/lib/plans";
 export const dynamic = "force-dynamic";
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!configured()) redirect("/login");
   const client = await supabase();
   const { data: auth, error: authError } = await client.auth.getUser();
@@ -16,7 +21,7 @@ export default async function Page() {
   const unavailable = (
     <main className="standalone">
       <h1>Não foi possível carregar seus dados.</h1>
-      <p>Verifique a conexão e a configuração do banco Supabase.</p>
+      <p>O que você cadastrou continua guardado. Confira sua internet e tente de novo em alguns instantes.</p>
       <a className="button primary" href="/app">
         Tentar novamente
       </a>
@@ -67,6 +72,7 @@ export default async function Page() {
       admin={access?.admin === true}
       subscription={access ?? NO_SUBSCRIPTION}
       support={support}
+      place={await requested(searchParams)}
       tutorial={!auth.user.user_metadata?.tutorial}
       user={{
         id: auth.user.id,

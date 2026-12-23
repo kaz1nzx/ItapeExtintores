@@ -12,6 +12,7 @@ import {
   type Store,
   type Unit,
 } from "./domain";
+import { matches } from "./text";
 
 // O que a tela pede por página ou por registro. Em conta real vem do banco
 // (itape_search, itape_customer e itape_operation); estas funções respondem o
@@ -35,7 +36,6 @@ export const PAGE_SIZE = 10;
 // Teste hidrostático entra no aviso antes da manutenção: exige mais preparo.
 export const HYDRO_ALERT_DAYS = 90;
 
-const low = (text: string) => text.toLocaleLowerCase("pt-BR");
 const lastFirst = <T extends { number: number }>(date: (x: T) => string) => (a: T, b: T) =>
   date(b).localeCompare(date(a)) || b.number - a.number;
 const byQuotation = lastFirst<Quotation>((q) => q.date);
@@ -51,8 +51,7 @@ export function searchStore<K extends ListKind>(
   page: number,
   size = PAGE_SIZE,
 ): Listing<K> {
-  const needle = low(search.trim());
-  const within = (text: string) => !needle || low(text).includes(needle);
+  const within = (text: string) => matches(text, search);
   const clientOf = (u: Unit) => store.customers.find((c) => c.id === u.customerId)?.name ?? "";
   const lists: { [L in ListKind]: () => ListItem[L][] } = {
     quotations: () =>

@@ -59,7 +59,7 @@ export default function RemindersPanel({ reminders, day, now, busy, ready, onSav
         </div>
       )}
       {!ready ? (
-        <p className="reminder-help">Atualize o banco com database/upgrade.sql para salvar lembretes.</p>
+        <p className="reminder-help">Os lembretes ainda não foram liberados na sua conta. Fale com o suporte.</p>
       ) : day ? (
         <ReminderForm key={day} date={day} busy={busy} onSave={onSave} />
       ) : null}

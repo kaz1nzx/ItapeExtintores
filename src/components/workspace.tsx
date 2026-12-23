@@ -31,7 +31,7 @@ import {
   Pencil,
   Archive,
   ShieldCheck,
-  Database,
+  MessageCircle,
   ArrowRight,
   CalendarClock,
   ShieldUser,
@@ -65,6 +65,10 @@ import {
   reminderNeedsAttention,
 } from "@/lib/domain";
 import { applyCommand } from "@/lib/apply";
+import { matches } from "@/lib/text";
+import type { Page, Place } from "@/lib/pages";
+import { supportLink } from "@/lib/admin";
+import { HOURS } from "@/lib/site";
 import {
   ArchiveForm,
   DismissForm,
@@ -87,6 +91,8 @@ import BillingNotice from "./billing-notice";
 import TrialNotice from "./trial-notice";
 import SubscriptionPanel from "./subscription-panel";
 import Tutorial from "./tutorial";
+import ScreenTip from "./screen-tip";
+import { useNavigation } from "./navigation";
 import { planName } from "@/lib/plans";
 import { NO_SUBSCRIPTION, dueLabel, trialOver, type Subscription } from "@/lib/subscription";
 import AmountDialog from "./amount-dialog";
@@ -120,19 +126,18 @@ const nav = [
   { id: "reports", label: "Relatórios", icon: FileChartColumn },
   { id: "quotations", label: "Orçamentos", icon: FileText },
   { id: "settings", label: "Configurações", icon: Settings2 },
-] as const;
-type Page = (typeof nav)[number]["id"];
+] as const satisfies readonly { id: Page; label: string; icon: unknown }[];
 const subtitles: Record<Page, string> = {
-  overview: "Uma visão clara de tudo que movimenta o seu negócio.",
+  overview: "O resumo da sua loja e o que precisa de atenção hoje.",
   customers: "Quem compra de você, com histórico, extintores e o que falta receber.",
   orders: "Do extintor que chega para recarga até a entrega ao cliente.",
-  stock: "Cada produto no lugar certo. Cada unidade sob controle.",
-  movements: "Acompanhe as entradas e saídas da sua operação.",
+  stock: "Seus produtos e serviços, com preço e quantidade.",
+  movements: "Tudo o que entrou e saiu: vendas, compras, devoluções e ajustes.",
   quotations: "Da proposta à venda: envie, acompanhe a resposta e registre.",
-  validity: "Cada extintor vendido, com a data certa para voltar ao cliente.",
-  finance: "Entenda seus custos e acompanhe seus resultados.",
-  reports: "Os números que ajudam a decidir o próximo passo.",
-  settings: "Sua conta, seus dados e suas preferências.",
+  validity: "Os extintores dos seus clientes que estão para vencer.",
+  finance: "Quanto entrou, quanto saiu e quem falta pagar.",
+  reports: "O resumo da semana ou do mês, para conferir ou imprimir.",
+  settings: "Os dados da empresa, a assinatura e a sua conta.",
 };
 // Nessas a tela já tem tudo para mostrar o resultado antes da resposta do
 // servidor. As demais dependem de registros fora da janela de dados.
@@ -153,6 +158,7 @@ export default function Workspace({
   subscription = NO_SUBSCRIPTION,
   support = null,
   tutorial = false,
+  place: start = { page: "overview", customer: null },
 }: {
   initial: Store;
   user: User;
@@ -163,6 +169,8 @@ export default function Workspace({
   support?: string | null;
   // A conta ainda não leu o tutorial de navegação.
   tutorial?: boolean;
+  // Tela pedida no endereço, para recarregar cair no mesmo lugar.
+  place?: Place;
 }) {
   const [store, setStore] = useState(() => withDefaults(initial));
   // Um banco sem database/upgrade.sql não devolve a lista de validades. Nesse
@@ -188,7 +196,6 @@ export default function Workspace({
     setRemindersReady(Array.isArray(data.reminders));
     setStore(withDefaults(data));
   }
-  const [page, setPage] = useState<Page>("overview");
   const [calendarView, setCalendarView] = useState(0);
   const [period, setPeriod] = useState<"week" | "month">("month");
   const [anchor, setAnchor] = useState(today());
@@ -197,7 +204,6 @@ export default function Workspace({
   const [movementKind, setMovementKind] = useState("all");
   const [tablePage, setTablePage] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [customer, setCustomer] = useState<string | null>(null);
   const [stockTab, setStockTab] = useState<"products" | "services">("products");
   const [financeTab, setFinanceTab] = useState<"result" | "in" | "out">("result");
   const [notice, setNotice] = useState<{
@@ -205,10 +211,26 @@ export default function Workspace({
     error?: boolean;
   } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [lastQuotation, setLastQuotation] = useState<Quotation | null>(null);
+  // Comprovante da última venda, só na tela em que ela terminou.
+  const [receipt, setReceipt] = useState<{ quotation: Quotation; page: Page } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const pdfLock = useRef(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [amountDialog, setAmountDialog] = useState<"goal" | "recharge" | null>(null);
+  const {
+    place: { page, customer },
+    navigate,
+  } = useNavigation(start, !!dialog || !!amountDialog || mobileMenu, () => {
+    setDialog(null);
+    setAmountDialog(null);
+    setMobileMenu(false);
+  });
+  const label = nav.find((n) => n.id === page)!.label;
+  useEffect(() => {
+    document.title = `${label} · ExtinPro`;
+  }, [label]);
+  // Voltar do navegador também recomeça a paginação da tela.
+  useEffect(() => setTablePage(0), [page]);
   const [refreshing, setRefreshing] = useState(false);
   const [synced, setSynced] = useState<string | null>(null);
   const busy = useRef(false);
@@ -217,6 +239,8 @@ export default function Workspace({
   // Abre sozinho só em conta nova: quem já usa o sistema encontra no menu.
   const [guide, setGuide] = useState<"first" | "review" | null>(null);
   const guideFrom = useRef<Page>("overview");
+  // Dica da tela, na primeira visita. Quem já tem bastante venda não precisa.
+  const tips = (store.counts?.sales ?? store.movements.length) < 20;
   const guideKey = `extinpro:tutorial:${user.id}`;
   useEffect(() => {
     if (demo || !tutorial || initial.products.length || initial.movements.length || initial.counts?.sales) return;
@@ -243,8 +267,13 @@ export default function Workspace({
         body: "{}",
       }).catch(() => {});
     }
-    go(guide === "review" ? guideFrom.current : "overview");
+    show(guide === "review" ? guideFrom.current : "overview");
     setGuide(null);
+  }
+  function review(from: Page) {
+    setMobileMenu(false);
+    guideFrom.current = from;
+    setGuide("review");
   }
   useEffect(() => {
     if (!notice || notice.error) return;
@@ -332,7 +361,6 @@ export default function Workspace({
     () => summarize(view, previous.from, previous.to),
     [view, previous.from, previous.to],
   );
-  const [amountDialog, setAmountDialog] = useState<"goal" | "recharge" | null>(null);
   // Serviços não têm estoque: ficam em uma lista própria.
   const products = store.products.filter((p) => p.active && !p.service);
   const services = store.products.filter((p) => p.active && p.service);
@@ -355,9 +383,7 @@ export default function Workspace({
   const stockValue = products.reduce((a, p) => a + p.stock * p.cost, 0);
   const filteredProducts = (stockTab === "services" ? services : products).filter(
     (p) =>
-      `${p.name} ${p.sku} ${p.type} ${p.capacity}`
-        .toLocaleLowerCase("pt-BR")
-        .includes(query.toLocaleLowerCase("pt-BR")) &&
+      matches(`${p.name} ${p.sku} ${p.type} ${p.capacity}`, query) &&
       (filter === "all" ||
         (filter === "low" ? p.stock <= p.minimum : p.type === filter)),
   );
@@ -371,17 +397,25 @@ export default function Workspace({
           (movementKind === "adjustment" && (m.kind === "loss" || m.kind === "gain"))),
     )
     .reverse();
-  function go(next: Page) {
-    setPage(next);
+  function go(next: Page, customer: string | null = null, replace = false) {
+    navigate({ page: next, customer }, replace);
     setTablePage(0);
-    if (next === "customers") setCustomer(null);
+    setReceipt(null);
     if (next === "stock") setStockTab("products");
     setMobileMenu(false);
   }
+  // Troca de tela feita pelo tutorial: não enche o histórico do navegador.
+  function show(next: Page) {
+    go(next, null, true);
+  }
   function openCustomer(id: string) {
     setDialog(null);
-    go("customers");
-    setCustomer(id);
+    go("customers", id);
+  }
+  function openLowStock() {
+    setFilter("low");
+    setQuery("");
+    go("stock");
   }
   function openCalendarAlerts() {
     setCalendarView((value) => value + 1);
@@ -505,13 +539,11 @@ export default function Workspace({
     if (selling || command.kind === "quote_sell" || command.kind === "order_finish") {
       const quotation = saved.quotation ?? confirmed.quotations.find((q) => q.id === requestId);
       if (quotation) {
-        setLastQuotation(quotation);
-        if (selling) {
-          go("quotations");
-          await downloadQuotation(quotation);
-        }
+        if (selling) go("quotations");
+        setReceipt({ quotation, page: selling ? "quotations" : page });
+        if (selling) await downloadQuotation(quotation);
       } else if (selling)
-        setNotice({ error: true, message: "Venda salva. O banco precisa da atualização database/upgrade.sql para disponibilizar o orçamento em PDF." });
+        setNotice({ error: true, message: "Venda salva. O comprovante em PDF ainda não está liberado nesta conta. Fale com o suporte." });
     }
     return saved;
   }
@@ -544,6 +576,14 @@ export default function Workspace({
       setRefreshing(false);
     }
   }
+  // Ajuda abre a conversa já dizendo de qual loja e de qual tela.
+  const help =
+    support &&
+    supportLink(
+      support,
+      `Olá! Preciso de ajuda com o ExtinPro, na tela ${label}. Minha conta é ${user.name}${store.company?.name ? ` (${store.company.name})` : ""}.`,
+    );
+  const sold = (store.counts?.sales ?? 0) > 0 || store.movements.some((m) => m.kind === "sale");
   const [exporting, setExporting] = useState<string | null>(null);
   // Cópia de tudo. Com a janela de dados, o histórico vem mês a mês (três por
   // vez), para nenhuma resposta passar do limite da hospedagem.
@@ -648,12 +688,12 @@ export default function Workspace({
   }
   const productTable = (items: Product[], compact = false) =>
     items.length ? (
-      <div className="table-scroll">
+      <div className="table-scroll cards stock-cards">
         <table>
           <thead>
             <tr>
               <th>Produto</th>
-              <th>Custo unitário</th>
+              <th>Custo</th>
               <th>Preço de venda</th>
               <th>Estoque</th>
               <th>Situação</th>
@@ -667,7 +707,7 @@ export default function Workspace({
           <tbody>
             {items.map((p) => (
               <tr key={p.id}>
-                <td>
+                <td className="cell-title">
                   <div className="product-name">
                     <Extinguisher type={p.type} />
                     <span>
@@ -680,9 +720,9 @@ export default function Workspace({
                     </span>
                   </div>
                 </td>
-                <td>{money(p.cost)}</td>
-                <td className="strong">{money(p.price)}</td>
-                <td>
+                <td data-label="Custo" className="cell-cost">{money(p.cost)}</td>
+                <td data-label="Preço de venda" className="strong">{money(p.price)}</td>
+                <td data-label="Em estoque" className="cell-stock">
                   <strong>{p.stock}</strong> <span className="muted">un.</span>
                   <span className="stock-track">
                     <i
@@ -694,7 +734,7 @@ export default function Workspace({
                     />
                   </span>
                 </td>
-                <td>
+                <td className="cell-badge">
                   <span
                     className={`badge ${p.stock <= p.minimum ? "warning" : "success"}`}
                   >
@@ -706,41 +746,46 @@ export default function Workspace({
                   </span>
                 </td>
                 {!compact && (
-                  <td>
+                  <td className="cell-actions">
                     <div className="row-actions">
                       <button
                         className="icon-button"
                         onClick={() => open({ type: "purchase", product: p })}
-                        aria-label={`Adicionar estoque ${p.sku}`}
-                        title="Entrada de estoque"
+                        aria-label={`Dar entrada em ${p.name} ${p.sku}`}
+                        title="Dar entrada no estoque"
                       >
                         <Plus size={16} />
+                        <span className="action-text">Dar entrada</span>
                       </button>
                       {!store.legacy && (
                         <button
                           className="icon-button"
                           onClick={() => open({ type: "adjust", product: p })}
-                          aria-label={`Ajustar estoque ${p.sku}`}
+                          aria-label={`Ajustar estoque de ${p.name} ${p.sku}`}
                           title="Ajustar estoque"
                         >
                           <SlidersHorizontal size={15} />
+                          <span className="action-text">Ajustar</span>
                         </button>
                       )}
                       <button
                         className="icon-button"
                         onClick={() => open({ type: "product", product: p })}
-                        aria-label={`Editar ${p.sku}`}
+                        aria-label={`Editar ${p.name} ${p.sku}`}
                         title="Editar produto"
                       >
                         <Pencil size={15} />
+                        <span className="action-text">Editar</span>
                       </button>
                       {p.stock === 0 && (
                         <button
                           className="icon-button"
                           onClick={() => open({ type: "archive", product: p })}
-                          aria-label={`Arquivar ${p.sku}`}
+                          aria-label={`Arquivar ${p.name} ${p.sku}`}
+                          title="Arquivar produto"
                         >
                           <Archive size={15} />
+                          <span className="action-text">Arquivar</span>
                         </button>
                       )}
                     </div>
@@ -770,14 +815,14 @@ export default function Workspace({
     );
   const serviceTable = (items: Product[]) =>
     items.length ? (
-      <div className="table-scroll">
+      <div className="table-scroll cards">
         <table>
           <thead>
             <tr>
               <th>Serviço</th>
               <th>Custo</th>
               <th>Preço</th>
-              <th>Margem</th>
+              <th>Sobra por serviço</th>
               <th>Próximo aviso</th>
               <th>
                 <span className="sr-only">Ações</span>
@@ -787,7 +832,7 @@ export default function Workspace({
           <tbody>
             {items.map((p) => (
               <tr key={p.id}>
-                <td>
+                <td className="cell-title">
                   <strong>
                     {p.name} <span className="capacity">{p.capacity}</span>
                   </strong>
@@ -795,27 +840,29 @@ export default function Workspace({
                     {p.sku} · {p.type}
                   </small>
                 </td>
-                <td>{money(p.cost)}</td>
-                <td className="strong">{money(p.price)}</td>
-                <td>{money(p.price - p.cost - Math.round((p.price * p.tax) / 100))}</td>
-                <td>{p.validityMonths ? `${p.validityMonths} meses depois` : "Não agenda"}</td>
-                <td>
+                <td data-label="Custo">{money(p.cost)}</td>
+                <td data-label="Preço" className="strong">{money(p.price)}</td>
+                <td data-label="Sobra por serviço">{money(p.price - p.cost - Math.round((p.price * p.tax) / 100))}</td>
+                <td data-label="Próximo aviso">{p.validityMonths ? `${p.validityMonths} meses depois` : "Não agenda"}</td>
+                <td className="cell-actions">
                   <div className="row-actions">
                     <button
                       className="icon-button"
                       onClick={() => open({ type: "product", product: p })}
-                      aria-label={`Editar ${p.sku}`}
+                      aria-label={`Editar ${p.name} ${p.sku}`}
                       title="Editar serviço"
                     >
                       <Pencil size={15} />
+                      <span className="action-text">Editar</span>
                     </button>
                     <button
                       className="icon-button"
                       onClick={() => open({ type: "archive", product: p })}
-                      aria-label={`Arquivar ${p.sku}`}
+                      aria-label={`Arquivar ${p.name} ${p.sku}`}
                       title="Arquivar serviço"
                     >
                       <Archive size={15} />
+                      <span className="action-text">Arquivar</span>
                     </button>
                   </div>
                 </td>
@@ -894,23 +941,27 @@ export default function Workspace({
         />
       )}
       <aside className={`sidebar ${mobileMenu ? "is-open" : ""}`}>
-        <Link href={demo ? "/demo" : "/app"} className="brand">
-          <span className="brand-mark">
-            <Flame strokeWidth={2} />
-          </span>
-          <span>
-            ExtinPro<span className="brand-sub">GESTÃO</span>
-          </span>
-        </Link>
+        <div className="sidebar-top">
+          <button className="brand" onClick={() => go("overview")} aria-label="ExtinPro: ir para a Visão geral">
+            <span className="brand-mark">
+              <Flame strokeWidth={2} />
+            </span>
+            <span>
+              ExtinPro<span className="brand-sub">GESTÃO</span>
+            </span>
+          </button>
+          <button className="menu-close mobile-only" onClick={() => setMobileMenu(false)}>
+            <X size={18} /> Fechar
+          </button>
+        </div>
         <button className="workspace-switch" onClick={() => go("settings")} aria-label="Configurar sua empresa">
           <span className="store-avatar">{store.company?.name.slice(0, 2).toUpperCase() || "EP"}</span>
           <span>
             <strong>{store.company?.name || "Sua empresa"}</strong>
-            <small>{store.company?.cnpj || "Configurar empresa"}</small>
+            <small>{store.company?.cnpj || (demo ? "Loja de exemplo" : "Preencher os dados")}</small>
           </span>
           <ChevronRight size={15} />
         </button>
-        <span className="nav-label">PRINCIPAL</span>
         <nav aria-label="Navegação principal">
           {nav
             .filter((n) => n.id !== "settings")
@@ -953,33 +1004,15 @@ export default function Workspace({
             ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <span className="note-icon">
-              <ShieldCheck size={18} />
-            </span>
-            {planDue ? (
-              <>
-                <strong>{trialEndsAt ? "Teste grátis" : planName(subscription.periodMonths)}</strong>
-                <p className="plan-note">{planDue}</p>
-                <Link className="plan-link" href="/assinatura">
-                  Ver planos
-                </Link>
-              </>
-            ) : (
-              <>
-                <strong>
-                  Controle que traz
-                  <br />
-                  tranquilidade.
-                </strong>
-                <p>
-                  Seu negócio organizado,
-                  <br />
-                  do estoque ao resultado.
-                </p>
-              </>
-            )}
-          </div>
+          {planDue && (
+            <div className="sidebar-note">
+              <strong>{trialEndsAt ? "Teste grátis" : planName(subscription.periodMonths)}</strong>
+              <p className="plan-note">{planDue}</p>
+              <Link className="plan-link" href="/assinatura">
+                Ver planos
+              </Link>
+            </div>
+          )}
           {admin && (
             <Link className="settings-link admin-link" href="/admin">
               <ShieldUser size={19} />
@@ -988,15 +1021,20 @@ export default function Workspace({
           )}
           <button
             className="settings-link tutorial-link"
-            onClick={() => {
-              setMobileMenu(false);
-              guideFrom.current = page;
-              setGuide("review");
-            }}
+            onClick={() => review(page)}
           >
             <BookOpen size={19} />
             Tutorial
           </button>
+          {help && (
+            <a className="settings-link help-link" href={help} target="_blank" rel="noopener noreferrer">
+              <MessageCircle size={19} />
+              <span>
+                Ajuda no WhatsApp
+                <small>{HOURS}</small>
+              </span>
+            </a>
+          )}
           <button
             className={`settings-link ${page === "settings" ? "active" : ""}`}
             onClick={() => go("settings")}
@@ -1005,18 +1043,9 @@ export default function Workspace({
             Configurações
           </button>
           <div className="user-card">
-            <span className="user-avatar">AD</span>
-            <span>
-              <strong>Administrador</strong>
-              <small>{demo ? "Modo demonstração" : "Minha conta"}</small>
-            </span>
-            <button
-              className="icon-button"
-              onClick={logout}
-              disabled={saving}
-              aria-label="Sair da conta"
-            >
-              <LogOut size={16} />
+            <span className="user-email">{demo ? "Demonstração" : user.name}</span>
+            <button onClick={logout} disabled={saving} aria-label="Sair da conta">
+              <LogOut size={16} /> Sair
             </button>
           </div>
         </div>
@@ -1025,15 +1054,16 @@ export default function Workspace({
         <header className="topbar">
           <div className="breadcrumb">
             <button
-              className="icon-button mobile-only"
+              className="menu-open mobile-only"
               aria-label="Abrir menu"
+              aria-expanded={mobileMenu}
               onClick={() => setMobileMenu(true)}
             >
-              <Menu />
+              <Menu size={20} /> Menu
             </button>
-            <span>Área de gestão</span>
+            <span>{store.company?.name || "Sua empresa"}</span>
             <ChevronRight size={14} />
-            <strong>{nav.find((n) => n.id === page)?.label}</strong>
+            <strong>{label}</strong>
           </div>
           <div className="topbar-right">
             <span className="sync-state">
@@ -1043,31 +1073,29 @@ export default function Workspace({
                 : saving
                   ? "Salvando…"
                   : synced
-                    ? `Atualizado às ${synced}`
-                    : "Conectado ao Supabase"}
+                    ? `Tudo salvo às ${synced}`
+                    : "Tudo salvo"}
             </span>
-            <button
-              className="icon-button notification"
-              aria-label={`${low.length} produtos com estoque baixo`}
-              onClick={() => {
-                setFilter("low");
-                setQuery("");
-                go("stock");
-              }}
-            >
-              <Bell size={19} />
-              {low.length > 0 && <i />}
-            </button>
-            <button
-              className="icon-button notification"
-              aria-label={`${calendarAlerts} alertas de validades e lembretes`}
-              title="Validades e lembretes"
-              onClick={openCalendarAlerts}
-            >
-              <CalendarClock size={19} />
-              {calendarAlerts > 0 && <i />}
-            </button>
-            <span className="user-avatar">AD</span>
+            {low.length > 0 && (
+              <button
+                className="notification"
+                aria-label={`Repor: ${low.length} ${low.length === 1 ? "produto" : "produtos"} com estoque baixo`}
+                title="Produtos com estoque baixo"
+                onClick={openLowStock}
+              >
+                <Boxes size={18} /> Repor <b>{low.length}</b>
+              </button>
+            )}
+            {calendarAlerts > 0 && (
+              <button
+                className="notification"
+                aria-label={`Avisos: ${calendarAlerts} ${calendarAlerts === 1 ? "alerta" : "alertas"} de validades e lembretes`}
+                title="Validades e lembretes"
+                onClick={openCalendarAlerts}
+              >
+                <CalendarClock size={18} /> Avisos <b>{calendarAlerts}</b>
+              </button>
+            )}
           </div>
         </header>
         {/* key={page} remonta o bloco: o título recorta e os números recontam
@@ -1095,12 +1123,24 @@ export default function Workspace({
               email={user.name}
             />
           )}
-          {lastQuotation && (
-            <section className="sale-pdf-notice" aria-label="Orçamento da venda registrada">
-              <div><strong>Venda registrada · {lastQuotation.client}</strong><p>Orçamento {documentNumber(lastQuotation.number, lastQuotation.date)} salvo na aba Orçamentos.</p></div>
-              {page !== "quotations" && <button onClick={() => go("quotations")}><FileText size={16} /> Ver orçamentos</button>}
-              <button disabled={pdfBusy} onClick={() => downloadQuotation(lastQuotation)}><Download size={16} /> {pdfBusy ? "Gerando PDF…" : "Baixar orçamento PDF"}</button>
-              <button className="icon-button" aria-label="Fechar orçamento da última venda" onClick={() => setLastQuotation(null)}><X size={16} /></button>
+          {receipt?.page === page && (
+            <section className="sale-pdf-notice" aria-label="Comprovante da venda registrada">
+              <div>
+                <strong>Venda registrada · {receipt.quotation.client}</strong>
+                <p>
+                  O comprovante {documentNumber(receipt.quotation.number, receipt.quotation.date)} fica guardado em
+                  Orçamentos.
+                </p>
+              </div>
+              <button onClick={() => open({ type: "quotation", quotation: receipt.quotation })}>
+                <FileText size={16} /> Abrir venda
+              </button>
+              <button disabled={pdfBusy} onClick={() => downloadQuotation(receipt.quotation)}>
+                <Download size={16} /> {pdfBusy ? "Gerando PDF…" : "Baixar comprovante"}
+              </button>
+              <button className="icon-button" aria-label="Fechar aviso da venda" onClick={() => setReceipt(null)}>
+                <X size={18} />
+              </button>
             </section>
           )}
           {reminderAlerts.length > 0 && (
@@ -1123,13 +1163,8 @@ export default function Workspace({
           )}
           <div className="page-heading">
             <div>
-              <span className="eyebrow">{store.company?.name || "EXTINPRO"} / GESTÃO</span>
               <h1>
-                <span>
-                  {page === "overview"
-                    ? "Seu negócio, em dia."
-                    : nav.find((n) => n.id === page)?.label}
-                </span>
+                <span>{label}</span>
               </h1>
               <p>{subtitles[page]}</p>
             </div>
@@ -1147,6 +1182,9 @@ export default function Workspace({
               ))}
             </div>
           </div>
+          {tips && !guide && !(page === "customers" && customer) && (
+            <ScreenTip key={page} page={page} userId={user.id} onMore={() => review(page)} />
+          )}
           {page === "overview" && (
             <Onboarding
               store={store}
@@ -1247,7 +1285,6 @@ export default function Workspace({
             page === "reports") && (
             <section className="metrics" aria-label="Indicadores do período">
               <Metric
-                index={1}
                 title="Custos e despesas"
                 value={
                   <CountUp
@@ -1268,7 +1305,6 @@ export default function Workspace({
                 }
               />
               <Metric
-                index={2}
                 title="Receita de vendas"
                 value={<CountUp value={stats.revenue} format={money} />}
                 detail={`${stats.salesCount} ${stats.salesCount === 1 ? "venda" : "vendas"} no período`}
@@ -1284,7 +1320,6 @@ export default function Workspace({
                 }
               />
               <Metric
-                index={3}
                 title="Resultado estimado"
                 value={<CountUp value={stats.profit} format={money} />}
                 detail={`${stats.revenue ? ((stats.profit / stats.revenue) * 100).toFixed(1).replace(".", ",") : "0"}% de margem no período`}
@@ -1302,7 +1337,6 @@ export default function Workspace({
                 }
               />
               <Metric
-                index={4}
                 title={
                   page === "overview"
                     ? "Produtos em estoque"
@@ -1351,8 +1385,8 @@ export default function Workspace({
                   onOpen={() => go("validity")}
                 />
               )}
-              <div className="overview-grid">
-                <section className="panel chart-panel">
+              <div className={`overview-grid ${sold ? "" : "single"}`}>
+                {sold && <section className="panel chart-panel">
                   <PanelHeading
                     title="Evolução financeira"
                     subtitle="Receita e resultado ao longo do período"
@@ -1364,7 +1398,7 @@ export default function Workspace({
                     <span>em vendas no período</span>
                   </div>
                   <Chart store={view} from={from} to={to} />
-                </section>
+                </section>}
                 <section className="panel attention-panel">
                   <PanelHeading
                     title="Atenção ao estoque"
@@ -1398,21 +1432,17 @@ export default function Workspace({
                   )}
                   <button
                     className="attention-footer"
-                    onClick={() => {
-                      setFilter("low");
-                      setQuery("");
-                      go("stock");
-                    }}
+                    onClick={openLowStock}
                   >
-                    Gerenciar estoque <ArrowRight size={15} />
+                    Ver produtos para repor <ArrowRight size={15} />
                   </button>
                 </section>
               </div>
               <Reveal>
               <section className="panel inventory-overview">
                 <PanelHeading
-                  title="Seu estoque de extintores"
-                  subtitle="Disponibilidade e valores, sempre à vista"
+                  title="Seu estoque"
+                  subtitle="Os primeiros produtos da lista, com preço e quantidade"
                   extra={
                     <button
                       className="text-button"
@@ -1421,39 +1451,20 @@ export default function Workspace({
                         go("stock");
                       }}
                     >
-                      Ver todos os produtos <ArrowUpRight size={15} />
+                      Ver todos <ArrowUpRight size={15} />
                     </button>
                   }
                 />
                 {productTable(products.slice(0, 5), true)}
               </section>
               </Reveal>
-              <Reveal delay={90}>
-              <section className="quick-strip">
-                <span className="quick-icon">
-                  <Flame size={23} />
-                </span>
-                <div>
-                  <strong>
-                    Uma gestão mais leve começa com os registros em dia.
-                  </strong>
-                  <p>
-                    Registre cada venda e mantenha o estoque e o financeiro
-                    conectados.
-                  </p>
-                </div>
-                <button onClick={() => open({ type: "sale" })}>
-                  Registrar uma venda <ArrowRight size={16} />
-                </button>
-              </section>
-              </Reveal>
             </>
           )}
           {store.legacy && (page === "customers" || page === "orders") && (
-            <ValidityUpgradeNotice what="O cadastro de clientes e as ordens de serviço precisam" />
+            <ValidityUpgradeNotice what="O cadastro de clientes e de ordens de serviço" />
           )}
           {!store.legacy && page === "customers" && (
-            <CustomersPage key={customer} selected={customer} onSelect={setCustomer} />
+            <CustomersPage key={customer} selected={customer} onSelect={(id) => go("customers", id)} />
           )}
           {!store.legacy && page === "orders" && <OrdersPage />}
           {page === "quotations" && <QuotesPage total={quotationCount} />}
@@ -1509,7 +1520,7 @@ export default function Workspace({
                     Produtos para repor
                     <strong>
                       <CountUp value={low.length} format={integer} />{" "}
-                      <small>de {products.length} produtos</small>
+                      <small>de {products.length} {products.length === 1 ? "produto" : "produtos"}</small>
                     </strong>
                   </span>
                 </div>
@@ -1575,8 +1586,8 @@ export default function Workspace({
                 />
               </section>
               <div className="info-line">
-                <ShieldCheck size={16} />O custo médio é atualizado pelas
-                compras. Vendas anteriores preservam seus valores originais.
+                <ShieldCheck size={16} />O custo de cada produto é calculado
+                sozinho a cada compra. As vendas já feitas não mudam.
               </div>
             </>
           )}
@@ -1603,7 +1614,7 @@ export default function Workspace({
                 }}
               />
               {movements.length ? (
-                <div className="table-scroll">
+                <div className="table-scroll cards">
                   <table>
                     <thead>
                       <tr>
@@ -1625,7 +1636,7 @@ export default function Workspace({
                         .slice(tablePage * 10, tablePage * 10 + 10)
                         .map((m) => (
                           <tr key={m.id} className={m.cancelledAt ? "cancelled" : ""}>
-                            <td>
+                            <td className="cell-wide">
                               <span className={`movement-label ${m.kind}`}>
                                 {m.kind === "sale" || m.kind === "loss" ? (
                                   <ArrowUpRight size={16} />
@@ -1635,20 +1646,20 @@ export default function Workspace({
                                 {MOVEMENTS[m.kind]}
                               </span>
                             </td>
-                            <td className="strong">{m.productName}</td>
-                            <td>
+                            <td className="strong cell-title">{m.productName}</td>
+                            <td data-label={m.kind === "purchase" ? "Fornecedor" : "Cliente"} className="cell-wide">
                               {m.party}
                               {m.cancelledAt && <span className="badge off">Cancelada</span>}
                             </td>
-                            <td>{displayDate(m.date)}</td>
-                            <td>{m.quantity} un.</td>
-                            <td className="strong">
+                            <td data-label="Data">{displayDate(m.date)}</td>
+                            <td data-label="Quantidade">{m.quantity} un.</td>
+                            <td data-label="Total" className="strong">
                               {money(m.quantity * (m.kind === "loss" || m.kind === "gain" ? m.unitCost : m.unitPrice))}
                             </td>
                             {!store.legacy && (
-                              <td>
+                              <td className="cell-actions">
                                 <button
-                                  className="text-button"
+                                  className="text-button row-open"
                                   onClick={() => open({ type: "operation", operation: operationOf(m) })}
                                   aria-label={`Abrir ${MOVEMENTS[m.kind].toLowerCase()} de ${m.productName}, ${displayDate(m.date)}`}
                                 >
@@ -1741,7 +1752,7 @@ export default function Workspace({
                 />
                 {view.expenses.filter((e) => e.date >= from && e.date <= to)
                   .length ? (
-                  <div className="table-scroll">
+                  <div className="table-scroll cards">
                     <table>
                       <thead>
                         <tr>
@@ -1762,14 +1773,14 @@ export default function Workspace({
                           .reverse()
                           .map((e) => (
                             <tr key={e.id} className={e.cancelledAt ? "cancelled" : ""}>
-                              <td className="strong">
+                              <td className="strong cell-title">
                                 {e.description}
                                 {e.cancelledAt && <span className="badge off">Cancelada</span>}
                               </td>
-                              <td>{displayDate(e.date)}</td>
-                              <td>{money(e.amount)}</td>
+                              <td data-label="Data">{displayDate(e.date)}</td>
+                              <td data-label="Valor" className="strong">{money(e.amount)}</td>
                               {!store.legacy && (
-                                <td>
+                                <td className="cell-actions">
                                   {!e.cancelledAt && (
                                     <button
                                       className="text-button"
@@ -1778,7 +1789,7 @@ export default function Workspace({
                                       }
                                       aria-label={`Cancelar despesa ${e.description}`}
                                     >
-                                      Cancelar
+                                      Cancelar despesa
                                     </button>
                                   )}
                                 </td>
@@ -1876,7 +1887,7 @@ export default function Workspace({
                   total
                 />
               </div>
-              <div className="table-scroll">
+              <div className="table-scroll cards">
                 <table>
                   <thead>
                     <tr>
@@ -1907,15 +1918,16 @@ export default function Workspace({
                         tax = net((s) => Math.round((s.quantity * s.unitPrice * s.tax) / 100));
                       return (
                         <tr key={p.id}>
-                          <td className="strong">
+                          <td className="strong cell-title">
                             {itemName(p)}
                           </td>
-                          <td className="units-cell">{qty}</td>
-                          <td className="units-cell">{p.service ? "—" : bought}</td>
-                          <td>{money(revenue)}</td>
-                          <td>{money(cost)}</td>
-                          <td>{money(tax)}</td>
+                          <td data-label="Un. vendidas" className="units-cell">{qty}</td>
+                          <td data-label="Un. compradas" className="units-cell">{p.service ? "—" : bought}</td>
+                          <td data-label="Receita">{money(revenue)}</td>
+                          <td data-label="Custo dos itens">{money(cost)}</td>
+                          <td data-label="Impostos">{money(tax)}</td>
                           <td
+                            data-label="Margem após impostos"
                             className={
                               revenue - cost - tax < 0 ? "negative" : "positive"
                             }
@@ -1928,13 +1940,14 @@ export default function Workspace({
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td className="strong">Total do período</td>
-                      <td className="units-cell">{stats.unitsSold + stats.servicesSold}</td>
-                      <td className="units-cell">{stats.unitsBought}</td>
-                      <td>{money(stats.revenue)}</td>
-                      <td>{money(stats.cogs)}</td>
-                      <td>{money(stats.taxes)}</td>
+                      <td className="strong cell-title">Total do período</td>
+                      <td data-label="Un. vendidas" className="units-cell">{stats.unitsSold + stats.servicesSold}</td>
+                      <td data-label="Un. compradas" className="units-cell">{stats.unitsBought}</td>
+                      <td data-label="Receita">{money(stats.revenue)}</td>
+                      <td data-label="Custo dos itens">{money(stats.cogs)}</td>
+                      <td data-label="Impostos">{money(stats.taxes)}</td>
                       <td
+                        data-label="Margem após impostos"
                         className={
                           stats.revenue - stats.cogs - stats.taxes < 0
                             ? "negative"
@@ -1978,24 +1991,11 @@ export default function Workspace({
               <section className="panel">
                 <PanelHeading
                   title="Sua conta"
-                  subtitle="Acesso individual à gestão"
+                  subtitle="O e-mail que você usa para entrar"
                 />
                 <div className="settings-body">
-                  <span className="settings-avatar">AD</span>
-                  <h3>Administrador</h3>
-                  <p>{user.name}</p>
-                  <div className="setting-row">
-                    <span>Ambiente</span>
-                    <strong>{demo ? "Demonstração" : "Supabase"}</strong>
-                  </div>
-                  <div className="setting-row">
-                    <span>Moeda</span>
-                    <strong>Real brasileiro (BRL)</strong>
-                  </div>
-                  <div className="setting-row">
-                    <span>Fuso horário dos registros</span>
-                    <strong>São Paulo</strong>
-                  </div>
+                  <h3>{store.company?.name || "Sua empresa"}</h3>
+                  <p className="account-email">{demo ? "Demonstração" : user.name}</p>
                   <button onClick={logout} disabled={saving}>
                     <LogOut size={16} />
                     Sair da conta
@@ -2004,15 +2004,13 @@ export default function Workspace({
               </section>
               <section className="panel">
                 <PanelHeading
-                  title="Seus dados"
-                  subtitle="Uma cópia dos registros, sempre que precisar"
+                  title="Cópia dos seus dados"
+                  subtitle="Para guardar com você, sempre que quiser"
                 />
                 <div className="settings-body">
-                  <Database className="settings-data-icon" />
-                  <h3>Exportar cópia dos dados</h3>
                   <p>
-                    Baixe clientes, produtos, movimentações, contas, orçamentos e ordens em JSON.
-                    Guarde o arquivo em um local protegido.
+                    Baixa um arquivo com clientes, produtos, vendas, contas, orçamentos e ordens. Guarde em um lugar
+                    seguro: ele serve como cópia de segurança e quem cuida do sistema consegue abrir.
                   </p>
                   <button
                     className="primary"
@@ -2020,13 +2018,8 @@ export default function Workspace({
                     disabled={saving || !!exporting}
                   >
                     <Download size={16} />
-                    {exporting ? `Exportando ${exporting} meses…` : "Exportar dados"}
+                    {exporting ? `Preparando ${exporting} meses…` : "Baixar cópia dos dados"}
                   </button>
-                  <p className="panel-note">
-                    Essa cópia permite consultar seus registros fora do sistema.
-                    A restauração requer importação técnica. A disponibilidade
-                    dos dados reais depende da conexão com o Supabase.
-                  </p>
                 </div>
               </section>
             </div>
@@ -2035,14 +2028,25 @@ export default function Workspace({
             <span>
               ExtinPro <i /> Feito para simplificar sua gestão.
             </span>
-            <span>
-              {demo ? "Dados de demonstração" : "Acesso individual protegido"}
+            <span className="footer-links">
+              {help && (
+                <a href={help} target="_blank" rel="noopener noreferrer">
+                  Ajuda no WhatsApp
+                </a>
+              )}
+              <Link href="/privacidade">Privacidade</Link>
+              <Link href="/termos">Termos de uso</Link>
             </span>
           </footer>
         </main>
       </div>
       {dialog && <div key={dialogKey(dialog)}>{dialogs(dialog)}</div>}
-      {guide && <Tutorial required={guide === "first"} onPage={go} onClose={closeGuide} />}
+      {guide && <Tutorial
+          first={guide === "first"}
+          from={guideFrom.current}
+          onPage={show}
+          onClose={closeGuide}
+        />}
       {amountDialog === "goal" && (
         <AmountDialog
           title="Meta de vendas"
@@ -2107,7 +2111,7 @@ export default function Workspace({
       case "return": return <ReturnDialog operation={d.operation} />;
       case "cancel": return <CancelDialog operation={d.operation} what={d.what} />;
       case "customer": return <CustomerDialog customer={d.customer} />;
-      case "customer-archive": return <CustomerArchiveDialog customer={d.customer} onDone={() => setCustomer(null)} />;
+      case "customer-archive": return <CustomerArchiveDialog customer={d.customer} onDone={() => go("customers")} />;
       case "unit": return <UnitDialog customer={d.customer} unit={d.unit} />;
       case "unit-archive": return <UnitArchiveDialog unit={d.unit} />;
       case "order": return <OrderForm order={d.order} quotation={d.quotation} customer={d.customer} />;

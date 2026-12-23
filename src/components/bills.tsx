@@ -10,6 +10,7 @@ import {
   type PaymentMethod,
 } from "@/lib/domain";
 import { whatsappLink } from "@/lib/whatsapp";
+import { matches } from "@/lib/text";
 import { BuyerFields, FormFooter, MethodSelect, buyerCommand, buyerOf } from "./fields";
 import { Empty, Modal, PanelHeading, Pagination, Tabs, displayDate } from "./primitives";
 import { useShop, useSubmit } from "./shop";
@@ -20,7 +21,6 @@ const FILTERS = [
   ["paid", "Pagas no período"],
 ] as const;
 const sum = (list: Bill[]) => list.reduce((a, b) => a + b.amount, 0);
-const low = (text: string) => text.toLocaleLowerCase("pt-BR");
 
 // Contas a receber ou a pagar. Em aberto aparecem todas, de qualquer data; as
 // pagas seguem o período escolhido no topo.
@@ -46,9 +46,9 @@ export default function BillsPanel({
   const late = pending.filter((b) => b.dueDate < now);
   const soon = pending.filter((b) => b.dueDate >= now && daysBetween(now, b.dueDate) <= 7);
   const paid = mine.filter((b) => b.status === "paid" && b.paidOn! >= from && b.paidOn! <= to);
-  const needle = low(search.trim());
+  const needle = search.trim();
   const rows = (filter === "open" ? pending : filter === "late" ? late : paid)
-    .filter((b) => low(`${b.party} ${b.description}`).includes(needle))
+    .filter((b) => matches(`${b.party} ${b.description}`, search))
     .sort((a, b) =>
       filter === "paid" ? b.paidOn!.localeCompare(a.paidOn!) : a.dueDate.localeCompare(b.dueDate),
     );
@@ -124,7 +124,7 @@ export default function BillsPanel({
           </p>
         )}
         {rows.length ? (
-          <div className="table-scroll">
+          <div className="table-scroll cards">
             <table>
               <thead>
                 <tr>
@@ -141,8 +141,8 @@ export default function BillsPanel({
               <tbody>
                 {rows.slice(page * 10, page * 10 + 10).map((b) => (
                   <tr key={b.id}>
-                    <td className="strong">{b.party}</td>
-                    <td>
+                    <td className="strong cell-title">{b.party}</td>
+                    <td data-label="Referente a" className="cell-wide">
                       {b.description}
                       {b.installments > 1 && (
                         <small className="muted">
@@ -151,7 +151,7 @@ export default function BillsPanel({
                         </small>
                       )}
                     </td>
-                    <td>
+                    <td data-label={b.status === "paid" ? "Pago em" : "Vencimento"}>
                       {displayDate(b.status === "paid" ? b.paidOn! : b.dueDate)}{" "}
                       {b.status === "open" && b.dueDate < now && (
                         <small className="late-note">
@@ -159,9 +159,9 @@ export default function BillsPanel({
                         </small>
                       )}
                     </td>
-                    <td>{b.method ? PAYMENT_METHODS[b.method] : "—"}</td>
-                    <td className="strong">{money(b.amount)}</td>
-                    <td>
+                    <td data-label="Forma" className={b.method ? "" : "cell-empty"}>{b.method ? PAYMENT_METHODS[b.method] : "—"}</td>
+                    <td data-label="Valor" className="strong">{money(b.amount)}</td>
+                    <td className="cell-actions">
                       <div className="row-actions">
                         {b.status === "open" ? (
                           <>
@@ -175,6 +175,7 @@ export default function BillsPanel({
                                 title="Lembrar pelo WhatsApp"
                               >
                                 <MessageCircle size={16} />
+                                <span className="action-text">Lembrar</span>
                               </a>
                             )}
                             <button
@@ -184,6 +185,7 @@ export default function BillsPanel({
                               title="Mudar vencimento"
                             >
                               <CalendarClock size={16} />
+                              <span className="action-text">Mudar data</span>
                             </button>
                             <button
                               className="text-button"
@@ -203,6 +205,7 @@ export default function BillsPanel({
                               title="Desfazer: volta para em aberto"
                             >
                               <Undo2 size={16} />
+                              <span className="action-text">Desfazer</span>
                             </button>
                           )
                         )}

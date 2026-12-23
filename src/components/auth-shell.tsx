@@ -1,10 +1,13 @@
 "use client";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, Flame, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Eye, EyeOff, Flame, type LucideIcon } from "lucide-react";
 import EmberField from "./ember-field";
 import { Magnetic } from "./motion";
 import { PASSWORD_MIN } from "@/lib/signup";
+import { FieldNote } from "./form-field";
+import { SUPPORT_HOURS } from "@/lib/site";
+import HelpLink from "./help-link";
 
 // Índice de sequência das animações de entrada, lido pelo CSS.
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -20,18 +23,19 @@ export default function AuthShell({
   title,
   text,
   specs,
-  wide = false,
+  support,
   children,
 }: {
+  // WhatsApp de quem atende, para quem tem dúvida antes de entrar.
+  support: string | null;
   // Linhas do título; a última sai em destaque.
   title: string[];
   text: string;
   specs: { label: string; icon: LucideIcon }[];
-  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <main className={`login-page ${wide ? "signup-page" : ""}`}>
+    <main className="login-page">
       <section className="login-story">
         <EmberField />
         <div className="story-grid" aria-hidden="true" />
@@ -83,10 +87,16 @@ export default function AuthShell({
         </div>
       </section>
       <section className="login-form">
-        <div className="login-box">{children}</div>
+        <div className="login-box">
+          {children}
+          <HelpLink support={support} className="button full help-button" />
+          {support && <p className="login-note help-hours">{SUPPORT_HOURS}</p>}
+        </div>
         <small className="login-footer">
-          <ShieldCheck size={14} /> Seu estoque e seu financeiro, em um só
-          lugar.
+          <Link href="/">Conhecer o sistema</Link>
+          <Link href="/assinatura">Planos e preços</Link>
+          <Link href="/privacidade">Privacidade</Link>
+          <Link href="/termos">Termos</Link>
         </small>
       </section>
     </main>
@@ -96,14 +106,19 @@ export default function AuthShell({
 export function PasswordField({
   label = "Senha",
   isNew = false,
+  error,
+  note,
 }: {
   label?: string;
+  error?: string;
+  note?: string;
   // Nova senha: o navegador sugere uma forte e exige o tamanho mínimo.
   isNew?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
+  const id = useId();
   return (
-    <label>
+    <label className={error ? "has-error" : undefined}>
       {label}
       <div className="password-field">
         <input
@@ -112,6 +127,8 @@ export function PasswordField({
           autoComplete={isNew ? "new-password" : "current-password"}
           placeholder={isNew ? `Pelo menos ${PASSWORD_MIN} caracteres` : "Digite sua senha"}
           required
+          aria-invalid={!!error || undefined}
+          aria-describedby={error || note ? id : undefined}
           minLength={isNew ? PASSWORD_MIN : undefined}
           maxLength={isNew ? 72 : 128}
         />
@@ -124,6 +141,7 @@ export function PasswordField({
           {visible ? <EyeOff /> : <Eye />}
         </button>
       </div>
+      <FieldNote id={id} error={error} note={note} />
     </label>
   );
 }

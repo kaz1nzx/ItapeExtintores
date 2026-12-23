@@ -72,7 +72,8 @@ test("PDF A4 válido com fonte incorporada e nome consistente", async () => {
   assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
   assert.equal(pdf.getNumberOfPages(), 1);
   assert.match(bytes.toString("latin1"), /FontFile2/);
-  assert.equal(quotationFilename(sampleQuotation), "orcamento-2026-0042.pdf");
+  assert.equal(quotationFilename({ ...sampleQuotation, status: "sold" }), "venda-2026-0042.pdf");
+  assert.equal(quotationFilename({ ...sampleQuotation, status: "open" }), "orcamento-2026-0042.pdf");
 });
 
 test("PDF pagina itens e observações longas sem perder o total", async () => {

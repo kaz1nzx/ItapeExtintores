@@ -1269,12 +1269,28 @@ begin
 end;
 $$;
 
+-- Texto como a pessoa digita na busca: sem diferença de maiúscula, acento ou
+-- número pequeno (CO₂ = co2). O site faz o mesmo em src/lib/text.ts.
+create or replace function itape_private.fold(raw text) returns text
+language sql immutable set search_path = '' as $$
+  select lower(regexp_replace(normalize(coalesce(raw, ''), nfkd), '[\u0300-\u036f]', '', 'g'));
+$$;
+-- Todas as palavras digitadas precisam aparecer, em qualquer ordem.
+create or replace function itape_private.matches(raw text, search text) returns boolean
+language sql immutable set search_path = '' as $$
+  select not exists(
+    select 1 from regexp_split_to_table(itape_private.fold(search), '\s+') as t(word)
+    where strpos(itape_private.fold(raw), t.word) = 0);
+$$;
+revoke all on function itape_private.fold(text), itape_private.matches(text, text) from public, anon;
+grant execute on function itape_private.fold(text), itape_private.matches(text, text) to authenticated;
+
 -- Listas longas, por página: orçamentos, ordens, clientes e extintores.
 create or replace function public.itape_search(what text, search text, filter text, page integer, size integer) returns jsonb
 language plpgsql stable security invoker set search_path = '' as $$
 declare
   uid uuid := (select auth.uid());
-  needle text := lower(trim(coalesce(search, '')));
+  needle text := trim(coalesce(search, ''));
   pick text := coalesce(filter, 'all');
   local_today date := (now() at time zone 'America/Sao_Paulo')::date;
 begin
@@ -1286,7 +1302,7 @@ begin
         select q.* from public.itape_quotations q
         where q.owner_id = uid
           and (pick = 'all' or q.status = pick or (pick = 'pending' and q.status in ('open', 'approved')))
-          and (needle = '' or strpos(lower(q.client || ' ' || repeat('0', greatest(0, 4 - length(q.number::text))) || q.number::text || '/' || q.year::text), needle) > 0)
+          and (needle = '' or itape_private.matches(q.client || ' ' || repeat('0', greatest(0, 4 - length(q.number::text))) || q.number::text || '/' || q.year::text, needle))
       )
       select jsonb_build_object('total', (select count(*) from found), 'items', coalesce((
         select jsonb_agg(itape_private.quotation_json(q) || jsonb_build_object('orderId', (select o.id from public.itape_orders o where o.quotation_id = q.id and o.status <> 'cancelled' limit 1)) order by q.date desc, q.number desc)
@@ -1298,8 +1314,8 @@ begin
         select o.* from public.itape_orders o
         where o.owner_id = uid
           and (pick = 'all' or o.status = pick or (pick = 'pending' and o.status in ('open', 'doing', 'ready')))
-          and (needle = '' or strpos(lower(o.client || ' ' || repeat('0', greatest(0, 4 - length(o.number::text))) || o.number::text || '/' || o.year::text), needle) > 0
-            or exists(select 1 from jsonb_array_elements(o.units) u where strpos(lower(coalesce(u.value->>'serial', '') || ' ' || coalesce(u.value->>'seal', '')), needle) > 0))
+          and (needle = '' or itape_private.matches(o.client || ' ' || repeat('0', greatest(0, 4 - length(o.number::text))) || o.number::text || '/' || o.year::text, needle)
+            or exists(select 1 from jsonb_array_elements(o.units) u where itape_private.matches(coalesce(u.value->>'serial', '') || ' ' || coalesce(u.value->>'seal', ''), needle)))
       )
       select jsonb_build_object('total', (select count(*) from found), 'items', coalesce((
         select jsonb_agg(itape_private.order_json(o) order by o.opened_on desc, o.number desc)
@@ -1315,7 +1331,7 @@ begin
         select u.id, u.next_service, u.next_hydro, least(u.next_service, u.next_hydro) as due, u.created_at from public.itape_units u join public.itape_customers c on c.id = u.customer_id
         where u.owner_id = uid and (u.active or pick = 'every')
           and (pick in ('all', 'every') or (pick = 'service' and u.next_service <= local_today + 30) or (pick = 'hydro' and u.next_hydro <= local_today + 90))
-          and (needle = '' or strpos(lower(c.name || ' ' || u.serial || ' ' || u.seal || ' ' || u.location || ' ' || u.type || ' ' || u.capacity), needle) > 0)
+          and (needle = '' or itape_private.matches(c.name || ' ' || u.serial || ' ' || u.seal || ' ' || u.location || ' ' || u.type || ' ' || u.capacity, needle))
       )
       select jsonb_build_object('total', (select count(*) from found), 'items', coalesce((
         select jsonb_agg(itape_private.unit_json(u) || jsonb_build_object('client', c.name) order by least(u.next_service, u.next_hydro) nulls last, u.created_at, u.id)

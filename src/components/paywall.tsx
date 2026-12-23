@@ -5,6 +5,7 @@ import { money } from "@/lib/domain";
 import { supportLink } from "@/lib/admin";
 import { planName, planPrice, type PlanOption } from "@/lib/plans";
 import { paymentMessage, type Access } from "@/lib/subscription";
+import { PIX_ONLY, SUPPORT_HOURS } from "@/lib/site";
 import { useLogout } from "./use-logout";
 
 const features = [
@@ -95,6 +96,11 @@ export default function Paywall({
               <p className="panel-note">
                 Fale com o responsável pelo ExtinPro que atende a sua loja e
                 informe a conta {email}.
+              </p>
+            )}
+            {support && (
+              <p className="panel-note">
+                {PIX_ONLY} {SUPPORT_HOURS}
               </p>
             )}
             <Link className="plan-link" href="/assinatura">

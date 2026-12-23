@@ -25,7 +25,9 @@ import {
 } from "@/lib/domain";
 import { formatDocument, normalizeCnpj, validDocument } from "@/lib/document";
 import { HYDRO_ALERT_DAYS } from "@/lib/search";
+import { STATES } from "@/lib/company";
 import { whatsappLink } from "@/lib/whatsapp";
+import { matches } from "@/lib/text";
 import { FormFooter, PhoneInput } from "./fields";
 import { BillLine } from "./operations";
 import { OrderBadge } from "./orders";
@@ -33,7 +35,6 @@ import { Empty, Extinguisher, Modal, PanelHeading, Pagination, Tabs, displayDate
 import { QuoteBadge } from "./quotes";
 import { useCustomer, useList, useShop, useSubmit } from "./shop";
 
-const low = (text: string) => text.toLocaleLowerCase("pt-BR");
 export const UNIT_TYPES = ["Pó ABC", "Pó BC", "CO₂", "Água", "Espuma", "Outro"];
 
 export default function CustomersPage({
@@ -61,12 +62,15 @@ export default function CustomersPage({
   );
 }
 
+// No cartão do celular, o que não foi preenchido não ocupa espaço.
+const blank = (value: string) => (value ? "" : "cell-empty");
 function CustomerList({ onSelect }: { onSelect: (id: string) => void }) {
   const { store, now, open } = useShop();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
-  const needle = low(search.trim());
+  const needle = search.trim();
   const bare = normalizeCnpj(search);
+  const digits = search.replace(/\D/g, "");
   const owed = new Map<string, { total: number; late: boolean }>();
   for (const b of store.bills)
     if (b.direction === "in" && b.status === "open" && b.customerId) {
@@ -80,9 +84,9 @@ function CustomerList({ onSelect }: { onSelect: (id: string) => void }) {
     .filter(
       (c) =>
         c.active &&
-        (!needle ||
-          low(`${c.name} ${c.phone} ${c.city}`).includes(needle) ||
-          (!!bare && c.document.includes(bare))),
+        (matches(`${c.name} ${c.phone} ${c.city}`, search) ||
+          (!!bare && c.document.includes(bare)) ||
+          (digits.length > 3 && c.phone.replace(/\D/g, "").includes(digits))),
     )
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   return (
@@ -103,7 +107,7 @@ function CustomerList({ onSelect }: { onSelect: (id: string) => void }) {
         <span className="muted">{rows.length} clientes</span>
       </div>
       {rows.length ? (
-        <div className="table-scroll">
+        <div className="table-scroll cards">
           <table>
             <thead>
               <tr>
@@ -122,17 +126,17 @@ function CustomerList({ onSelect }: { onSelect: (id: string) => void }) {
                 const debt = owed.get(c.id);
                 return (
                   <tr key={c.id}>
-                    <td className="strong">{c.name}</td>
-                    <td>{formatDocument(c.document) || "—"}</td>
-                    <td>{c.phone || "—"}</td>
-                    <td>{c.city || "—"}</td>
-                    <td>
+                    <td className="strong cell-title">{c.name}</td>
+                    <td data-label="CPF / CNPJ" className={blank(c.document)}>{formatDocument(c.document) || "—"}</td>
+                    <td data-label="WhatsApp" className={blank(c.phone)}>{c.phone || "—"}</td>
+                    <td data-label="Cidade" className={blank(c.city)}>{c.city || "—"}</td>
+                    <td data-label="A receber" className={debt ? "" : "cell-empty"}>
                       {debt ? <strong>{money(debt.total)}</strong> : "—"}{" "}
                       {debt?.late && <span className="badge warning">Em atraso</span>}
                     </td>
-                    <td>
+                    <td className="cell-actions">
                       <button
-                        className="text-button"
+                        className="text-button row-open"
                         onClick={() => onSelect(c.id)}
                         aria-label={`Abrir cliente ${c.name}`}
                       >
@@ -181,7 +185,7 @@ function DueBadge({ date, days }: { date: string | null; days: number }) {
 function UnitTable({ units, onSelect }: { units: Unit[]; onSelect?: (id: string) => void }) {
   const { open, store } = useShop();
   return (
-    <div className="table-scroll">
+    <div className="table-scroll cards">
       <table>
         <thead>
           <tr>
@@ -201,7 +205,7 @@ function UnitTable({ units, onSelect }: { units: Unit[]; onSelect?: (id: string)
             const label = `${u.type} ${u.capacity}${u.serial ? ` nº ${u.serial}` : ""}`;
             return (
               <tr key={u.id}>
-                <td>
+                <td className="cell-title">
                   <div className="product-name">
                     <Extinguisher type={u.type} />
                     <span>
@@ -213,23 +217,23 @@ function UnitTable({ units, onSelect }: { units: Unit[]; onSelect?: (id: string)
                   </div>
                 </td>
                 {onSelect && (
-                  <td>
+                  <td data-label="Cliente" className="cell-wide">
                     <button className="text-button" onClick={() => onSelect(u.customerId)}>
                       {name}
                     </button>
                   </td>
                 )}
-                <td>
+                <td data-label="Cilindro" className="cell-wide">
                   {u.serial || "—"}
                   <small className="muted block">{u.seal ? `Selo ${u.seal}` : "Sem selo"}</small>
                 </td>
-                <td>
+                <td data-label="Próxima manutenção">
                   <DueBadge date={u.nextService} days={ALERT_DAYS} />
                 </td>
-                <td>
+                <td data-label="Teste hidrostático">
                   <DueBadge date={u.nextHydro} days={HYDRO_ALERT_DAYS} />
                 </td>
-                <td>
+                <td className="cell-actions">
                   <div className="row-actions">
                     <button
                       className="icon-button"
@@ -238,6 +242,7 @@ function UnitTable({ units, onSelect }: { units: Unit[]; onSelect?: (id: string)
                       title="Editar"
                     >
                       <Pencil size={15} />
+                      <span className="action-text">Editar</span>
                     </button>
                     <button
                       className="icon-button"
@@ -246,6 +251,7 @@ function UnitTable({ units, onSelect }: { units: Unit[]; onSelect?: (id: string)
                       title="Dar baixa"
                     >
                       <Archive size={15} />
+                      <span className="action-text">Dar baixa</span>
                     </button>
                   </div>
                 </td>
@@ -526,8 +532,6 @@ function HistoryList({
   );
 }
 
-const STATES =
-  "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 export function CustomerDialog({ customer }: { customer?: Customer }) {
   const { close } = useShop();
   const { busy, error, submit } = useSubmit();

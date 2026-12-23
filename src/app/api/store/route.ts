@@ -122,11 +122,13 @@ export async function POST(request: Request) {
   if (error) {
     // "Operação desconhecida." vem de uma função de banco anterior ao
     // database/upgrade.sql: o app já envia operações que ela não conhece.
+    if (error.message === "Operação desconhecida.")
+      console.error("Banco desatualizado: aplique database/upgrade.sql no SQL Editor do Supabase.");
     const message =
       error.code === "23505"
         ? duplicate(error.message)
         : error.message === "Operação desconhecida."
-          ? "O banco de dados ainda não tem esta função. Aplique database/upgrade.sql no SQL Editor do Supabase e tente novamente."
+          ? "Esta função ainda não foi liberada na sua conta. Fale com o suporte."
           : error.code === "P0001"
             ? error.message
             : "Não foi possível salvar. Atualize os dados e tente novamente.";

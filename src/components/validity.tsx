@@ -26,6 +26,7 @@ import {
   reminderNeedsAttention,
 } from "@/lib/domain";
 import { whatsappLink } from "@/lib/whatsapp";
+import { matches } from "@/lib/text";
 import { CountUp } from "./motion";
 import { Empty } from "./primitives";
 import RemindersPanel from "./reminders";
@@ -108,12 +109,11 @@ export default function ValidityPage({
   const soon = group("soon");
   const upcoming = group("upcoming");
   const clients = new Set(pending.map((v) => v.client.toLocaleLowerCase("pt-BR"))).size;
-  const needle = query.trim().toLocaleLowerCase("pt-BR");
+  const needle = query.trim();
   const list = pending.filter(
     (v) =>
       (day ? v.dueDate === day : fits(filter, urgency(v.dueDate, now))) &&
-      (!needle ||
-        `${v.client} ${v.item} ${v.phone}`.toLocaleLowerCase("pt-BR").includes(needle)),
+      matches(`${v.client} ${v.item} ${v.phone}`, query),
   );
   const pick = (next: Filter) => {
     setFilter(next);
@@ -496,18 +496,17 @@ export function ValidityStrip({
   );
 }
 
-/** Aparece enquanto o banco ainda não recebeu o database/upgrade.sql. */
-export function ValidityUpgradeNotice({ what = "O calendário de validades precisa" }: { what?: string }) {
+/** Aparece enquanto o banco ainda não recebeu o database/upgrade.sql. Quem lê é
+    o cliente da loja: a instrução técnica fica no README. */
+export function ValidityUpgradeNotice({ what = "O calendário de validades" }: { what?: string }) {
   return (
     <section className="panel upgrade-notice">
       <div className="empty">
         <Database size={38} strokeWidth={1.3} />
-        <h3>Falta atualizar o banco de dados</h3>
+        <h3>Esta parte ainda não foi liberada</h3>
         <p>
-          {what} da atualização{" "}
-          <code>database/upgrade.sql</code>. No Supabase, abra o SQL Editor,
-          execute o arquivo inteiro e recarregue esta página. Nenhum dado é
-          apagado.
+          {what} ainda não está disponível na sua conta. Fale com o suporte para
+          liberar. Tudo o que você já cadastrou continua guardado.
         </p>
       </div>
     </section>

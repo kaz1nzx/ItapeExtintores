@@ -1,6 +1,5 @@
 import {
   DEFAULT_PAYMENT_TERMS,
-  QUOTATION_COMPANY,
   VALIDITY_MONTHS,
   addMonths,
   daysBefore,
@@ -18,6 +17,17 @@ import {
 } from "./domain";
 
 // Loja fictícia da demonstração.
+const DEMO_COMPANY = {
+  name: "Extintores Exemplo",
+  suffix: "Ltda",
+  cnpj: "",
+  address: "Rua das Flores, 100 - Centro",
+  city: "Itapetininga / SP",
+  email: "",
+  contact: "",
+  phone: "(15) 99999-0000",
+};
+
 export function demoStore(): Store {
   const products: Product[] = [
     {
@@ -276,7 +286,7 @@ export function demoStore(): Store {
   };
   const quotation = (number: number, client: string, ago: number, status: Quotation["status"], items: Quotation["items"]): Quotation => ({
     id: `demo-orcamento-${number}`, number, date: daysBefore(today(), ago), client, customerId: id(client), phone: phoneOf.get(client) ?? "",
-    paymentTerms: DEFAULT_PAYMENT_TERMS, notes: "", company: QUOTATION_COMPANY, items, status,
+    paymentTerms: DEFAULT_PAYMENT_TERMS, notes: "", company: DEMO_COMPANY, items, status,
     validUntil: daysBefore(today(), ago - 15), soldOn: null, createdAt: new Date().toISOString(),
   });
   const quotations = [
@@ -288,7 +298,7 @@ export function demoStore(): Store {
     {
       id: "demo-ordem-1", number: 1, customerId: id("Hotel Serra Azul"), client: "Hotel Serra Azul", phone: phoneOf.get("Hotel Serra Azul") ?? "",
       status: "doing", openedOn: daysBefore(today(), 3), promisedOn: daysBefore(today(), -2), finishedOn: null, technician: "Marcos",
-      notes: "Retirar pela entrada de serviço.", quotationId: null, company: QUOTATION_COMPANY,
+      notes: "Retirar pela entrada de serviço.", quotationId: null, company: DEMO_COMPANY,
       items: [entry("recarga-abc4", 2), entry("recarga-co2", 1)],
       units: units.slice(0, 3).map(({ id: unitId, type, capacity, serial, location }) => ({ unitId, type, capacity, serial, location })),
     },
@@ -299,7 +309,7 @@ export function demoStore(): Store {
     bills,
     units,
     orders,
-    company: null,
+    company: DEMO_COMPANY,
     settings: { goals: { [today().slice(0, 7)]: 1800000 }, rechargePrice: 4500 },
     products,
     validities: [...history, ...fromSales],

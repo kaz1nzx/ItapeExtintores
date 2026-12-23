@@ -15,7 +15,8 @@ import {
   type Product,
 } from "@/lib/domain";
 import { formatPhone } from "@/lib/whatsapp";
-import { displayDate } from "./primitives";
+import { matches } from "@/lib/text";
+import { displayDate, useModalClose } from "./primitives";
 import { useShop } from "./shop";
 
 export const isDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
@@ -42,11 +43,11 @@ export function BuyerFields({
 }) {
   const { store } = useShop();
   const listId = useId();
-  const needle = buyer.party.trim().toLocaleLowerCase("pt-BR");
+  const needle = buyer.party.trim();
   const known = store.customers.filter((c) => c.active);
   // Só os que combinam: uma lista com milhares de nomes pesaria na tela.
   const options = known
-    .filter((c) => !needle || c.name.toLocaleLowerCase("pt-BR").includes(needle))
+    .filter((c) => matches(c.name, buyer.party))
     .slice(0, 30);
   function rename(party: string) {
     const match = known.find((c) => sameName(c.name, party));
@@ -148,6 +149,7 @@ export function useLines(
       // Um item arquivado volta em branco, para escolher outro.
       productId: p?.id ?? "",
       quantity: from.quantity ?? 1,
+      // NaN é o campo ainda vazio: apagar para digitar outro valor não vira zero.
       price: from.unitPrice === undefined ? unitFor(p) : from.unitPrice / 100,
     };
   };
@@ -157,7 +159,7 @@ export function useLines(
   const items = lines.map((l) => ({
     productId: l.productId,
     quantity: l.quantity,
-    unitPrice: Math.round(l.price * 100),
+    unitPrice: Math.round((l.price || 0) * 100),
   }));
   // O mesmo produto pode repetir em duas linhas, então o estoque é conferido
   // pelo total pedido, não linha a linha.
@@ -197,8 +199,11 @@ export function useLines(
 export function LineItems({
   list,
   optional = false,
+  onRestock,
 }: {
   list: ReturnType<typeof useLines>;
+  // Dar entrada sem sair da venda, quando falta estoque.
+  onRestock?: (product: Product) => void;
   // Uma ordem de serviço pode começar sem itens.
   optional?: boolean;
 }) {
@@ -210,18 +215,23 @@ export function LineItems({
           <div className="line-head" aria-hidden="true">
             <span>Item</span>
             <span>{mode === "purchase" ? "Produto" : "Produto ou serviço"}</span>
-            <span>Qtd.</span>
-            <span>{mode === "purchase" ? "Custo un. (R$)" : "Preço un. (R$)"}</span>
+            <span>Quant.</span>
+            <span>{mode === "purchase" ? "Custo (R$)" : "Preço (R$)"}</span>
             <span>Subtotal</span>
             <span />
           </div>
           {lines.map((l, i) => {
             const lp = products.find((p) => p.id === l.productId);
+            // O aviso fica junto do produto que falta, não no fim da tela.
+            const missing = list.short?.p && list.short.p.id === l.productId ? list.short : undefined;
             return (
-              <div className="line-row" key={l.key}>
-                <span className="line-index">{String(i + 1).padStart(2, "0")}</span>
+              <div className={`line-row ${missing && mode === "sale" ? "is-short" : ""}`} key={l.key}>
+                <span className="line-index">{i + 1}</span>
                 <label>
-                  <span className="sr-only">Produto do item {i + 1}</span>
+                  <span className="line-label">
+                    {mode === "purchase" ? "Produto" : "Produto ou serviço"}
+                    <span className="sr-only"> do item {i + 1}</span>
+                  </span>
                   <select
                     autoFocus={i === 0 && !optional}
                     value={l.productId}
@@ -233,29 +243,38 @@ export function LineItems({
                     </option>
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {itemName(p)} ({p.service ? "serviço" : `${p.stock} disponíveis`})
+                        {itemName(p)} ({p.service ? "serviço" : p.stock ? `${p.stock} em estoque` : "sem estoque"})
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  <span className="sr-only">Quantidade do item {i + 1}</span>
+                  <span className="line-label">
+                    Quantidade<span className="sr-only"> do item {i + 1}</span>
+                  </span>
                   <input
                     type="number"
-                    value={l.quantity}
+                    inputMode="numeric"
+                    value={l.quantity || ""}
                     onChange={(e) => list.patch(l.key, { quantity: Number(e.target.value) })}
                     min="1"
-                    max={mode === "sale" && lp && !lp.service ? lp.stock : 100000}
+                    max={mode === "sale" && lp && !lp.service && !missing ? lp.stock : 100000}
                     step="1"
                     required
                   />
                 </label>
                 <label>
-                  <span className="sr-only">Valor unitário do item {i + 1}</span>
+                  <span className="line-label">
+                    {mode === "purchase" ? "Custo de cada (R$)" : "Preço de cada (R$)"}
+                    <span className="sr-only"> do item {i + 1}</span>
+                  </span>
                   <input
                     type="number"
-                    value={l.price}
-                    onChange={(e) => list.patch(l.key, { price: Number(e.target.value) })}
+                    inputMode="decimal"
+                    value={Number.isNaN(l.price) ? "" : l.price}
+                    onChange={(e) =>
+                      list.patch(l.key, { price: e.target.value === "" ? NaN : Number(e.target.value) })
+                    }
                     min="0"
                     max="1000000"
                     step="0.01"
@@ -263,7 +282,8 @@ export function LineItems({
                   />
                 </label>
                 <span className="line-subtotal">
-                  {money(Math.round(l.price * 100) * l.quantity)}
+                  <span className="line-label">Subtotal </span>
+                  {money(Math.round((l.price || 0) * 100) * l.quantity)}
                 </span>
                 <button
                   type="button"
@@ -273,22 +293,34 @@ export function LineItems({
                   aria-label={`Remover item ${i + 1}`}
                   title="Remover item"
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={17} />
                 </button>
+                {missing?.p && (
+                  <div className={mode === "sale" ? "line-short" : "line-short soft"} role="alert">
+                    <span>
+                      {missing.p.stock
+                        ? `Você tem ${missing.p.stock} em estoque e pediu ${missing.q}.`
+                        : "Este produto está sem estoque."}{" "}
+                      {mode === "sale" ? "" : "Reponha antes de registrar a venda."}
+                    </span>
+                    {onRestock && (
+                      <button type="button" onClick={() => onRestock(missing.p!)}>
+                        <Plus size={15} /> Dar entrada no estoque
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       )}
-      <button
-        type="button"
-        className="line-add"
-        onClick={list.add}
-        disabled={lines.length >= 20 || lines.length >= products.length}
-      >
-        <Plus size={15} />
-        {lines.length ? "Adicionar novo item" : "Adicionar produto ou serviço"}
-      </button>
+      {lines.length < 20 && lines.length < products.length && (
+        <button type="button" className="line-add" onClick={list.add}>
+          <Plus size={15} />
+          {lines.length ? "Adicionar outro item" : "Adicionar produto ou serviço"}
+        </button>
+      )}
     </>
   );
 }
@@ -363,13 +395,13 @@ export function PaymentFields({ plan }: { plan: ReturnType<typeof usePayment> })
   return (
     <fieldset className="payment">
       <legend>Pagamento</legend>
-      <div className="form-grid">
+      <div className="form-grid stack">
         <label>
-          Forma
+          Como paga
           <MethodSelect value={plan.method} onChange={plan.setMethod} />
         </label>
         <label>
-          Condição
+          Quando paga
           <select
             value={parts ? String(parts.length) : "now"}
             onChange={(e) =>
@@ -381,7 +413,7 @@ export function PaymentFields({ plan }: { plan: ReturnType<typeof usePayment> })
             }
           >
             <option value="now">À vista, já {done}</option>
-            <option value="1">A prazo, em 1 vez</option>
+            <option value="1">Depois, em 1 vez</option>
             {Array.from({ length: 23 }, (_, i) => (
               <option key={i} value={i + 2}>
                 {i + 2} parcelas
@@ -487,6 +519,7 @@ export function FormFooter({
   children?: ReactNode;
 }) {
   const { close } = useShop();
+  const leave = useModalClose();
   return (
     <>
       {error && (
@@ -496,7 +529,7 @@ export function FormFooter({
       )}
       <div className="form-actions">
         {children}
-        <button type="button" onClick={close}>
+        <button type="button" onClick={leave ?? close}>
           {back}
         </button>
         <button className={danger ? "danger" : "primary"} type="submit" disabled={busy || disabled}>

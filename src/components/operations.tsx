@@ -53,6 +53,9 @@ export function BillLine({ bill }: { bill: Bill }) {
 }
 
 // Pagamentos, devoluções e as ações que desfazem uma venda ou compra.
+// O nome do botão diz o que será desfeito: uma venda, uma compra…
+const cancelLabel = (kind?: Movement["kind"]) =>
+  kind === "sale" ? "Cancelar venda" : kind === "purchase" ? "Cancelar compra" : "Cancelar registro";
 export function OperationSummary({ operation, what }: { operation: string; what: string }) {
   const { open } = useShop();
   const { data, loading, failed } = useOperation(operation);
@@ -112,7 +115,8 @@ export function OperationSummary({ operation, what }: { operation: string; what:
           )}
           {!returns.length && (
             <button onClick={() => open({ type: "cancel", operation, what })}>
-              <Trash2 size={16} /> Cancelar lançamento
+              <Trash2 size={16} />{" "}
+              {cancelLabel(data.movements.find((m) => m.kind === "sale" || m.kind === "purchase")?.kind)}
             </button>
           )}
         </div>
@@ -162,7 +166,7 @@ export function OperationDialog({ operation }: { operation: string }) {
             what={
               first
                 ? `a ${label.toLowerCase()} de ${displayDate(first.date)}, ${first.party}`
-                : "o lançamento"
+                : "este registro"
             }
           />
         )}
@@ -175,7 +179,7 @@ export function CancelDialog({ operation, what }: { operation: string; what: str
   const { close } = useShop();
   const { busy, error, submit } = useSubmit();
   return (
-    <Modal title="Cancelar lançamento" subtitle="Para registros feitos por engano" close={close} busy={busy}>
+    <Modal title="Cancelar registro" subtitle="Para registros feitos por engano" close={close} busy={busy}>
       <form
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
@@ -190,7 +194,7 @@ export function CancelDialog({ operation, what }: { operation: string; what: str
           </p>
           <label>
             Motivo
-            <input name="reason" required maxLength={240} autoFocus placeholder="Ex.: Lançado em dobro" />
+            <input name="reason" required maxLength={240} autoFocus placeholder="Ex.: Registrei duas vezes" />
           </label>
           <p className="hint">
             <Info size={16} />
@@ -199,7 +203,7 @@ export function CancelDialog({ operation, what }: { operation: string; what: str
               itens voltaram.
             </span>
           </p>
-          <FormFooter error={error} busy={busy} submit="Cancelar lançamento" back="Voltar" danger />
+          <FormFooter error={error} busy={busy} submit="Sim, cancelar" back="Voltar" danger />
         </fieldset>
       </form>
     </Modal>

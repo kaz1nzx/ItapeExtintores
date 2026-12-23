@@ -4,8 +4,8 @@ export default function ErrorPage({ reset }: { reset: () => void }) {
     <main className="standalone">
       <h1>Houve um problema ao abrir esta página.</h1>
       <p>
-        Seus registros salvos continuam no banco. Confira sua conexão e tente
-        novamente.
+        O que você já salvou continua guardado. Confira sua internet e tente de
+        novo.
       </p>
       <button className="primary" onClick={reset}>
         Tentar novamente

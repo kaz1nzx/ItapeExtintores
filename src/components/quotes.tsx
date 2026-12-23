@@ -7,6 +7,7 @@ import {
   Download,
   MessageCircle,
   Pencil,
+  RotateCcw,
   Plus,
   Search,
   ShoppingCart,
@@ -90,12 +91,12 @@ export default function QuotesPage({ total }: { total: number }) {
         </div>
       </div>
       {list.items.length ? (
-        <div className="table-scroll" aria-busy={list.loading || undefined}>
+        <div className="table-scroll cards" aria-busy={list.loading || undefined}>
           <table>
             <thead>
               <tr>
-                <th>Orçamento</th>
                 <th>Cliente</th>
+                <th>Número</th>
                 <th>Data</th>
                 <th>Total</th>
                 <th>Situação</th>
@@ -109,14 +110,14 @@ export default function QuotesPage({ total }: { total: number }) {
                 const number = documentNumber(q.number, q.date);
                 return (
                   <tr key={q.id}>
-                    <td className="strong">{number}</td>
-                    <td className="strong">{q.client}</td>
-                    <td>{displayDate(q.date)}</td>
-                    <td className="strong">{money(itemsTotal(q.items))}</td>
-                    <td>
+                    <td className="strong cell-title">{q.client}</td>
+                    <td data-label="Número">{number}</td>
+                    <td data-label="Data">{displayDate(q.date)}</td>
+                    <td data-label="Total" className="strong">{money(itemsTotal(q.items))}</td>
+                    <td className="cell-badge">
                       <QuoteBadge q={q} />
                     </td>
-                    <td>
+                    <td className="cell-actions">
                       <div className="row-actions">
                         <button
                           className="icon-button"
@@ -126,9 +127,10 @@ export default function QuotesPage({ total }: { total: number }) {
                           title="Baixar PDF"
                         >
                           <Download size={16} />
+                          <span className="action-text">PDF</span>
                         </button>
                         <button
-                          className="text-button"
+                          className="text-button row-open"
                           onClick={() => open({ type: "quotation", quotation: q })}
                           aria-label={`Abrir orçamento ${number} de ${q.client}`}
                         >
@@ -189,7 +191,7 @@ export function QuotationDialog({ quotation: q }: { quotation: Quotation }) {
     `${q.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}. ` +
     `Pagamento: ${q.paymentTerms}.${q.validUntil ? ` Válido até ${displayDate(q.validUntil)}.` : ""} Posso confirmar?`;
   return (
-    <Modal title={`Orçamento ${number}`} subtitle={q.client} close={close} busy={busy}>
+    <Modal title={`${status === "sold" || status === "cancelled" ? "Venda" : "Orçamento"} ${number}`} subtitle={q.client} close={close} busy={busy}>
       <div className="detail">
         <dl className="facts">
           <div>
@@ -208,7 +210,7 @@ export function QuotationDialog({ quotation: q }: { quotation: Quotation }) {
               <dd>{displayDate(q.validUntil)}</dd>
             </div>
           )}
-          {q.soldOn && (
+          {q.soldOn && q.soldOn !== q.date && (
             <div>
               <dt>Vendido em</dt>
               <dd>{displayDate(q.soldOn)}</dd>
@@ -244,10 +246,23 @@ export function QuotationDialog({ quotation: q }: { quotation: Quotation }) {
             {error}
           </p>
         )}
-        <div className="detail-actions">
-          <button disabled={pdfBusy} onClick={() => downloadQuotation(q)}>
-            <Download size={16} /> Baixar PDF
-          </button>
+        {/* O próximo passo mais comum em destaque; o resto em Mais opções. */}
+        <div className="detail-main">
+          {order ? (
+            <button className="primary" onClick={() => open({ type: "order-detail", order })}>
+              <ClipboardList size={17} /> Abrir ordem de serviço
+            </button>
+          ) : pending ? (
+            <button className="primary" onClick={() => open({ type: "sell", quotation: q })}>
+              <ShoppingCart size={17} /> Registrar venda
+            </button>
+          ) : (
+            status === "rejected" && (
+              <button className="primary" disabled={busy} onClick={() => mark("open")}>
+                <RotateCcw size={17} /> Reabrir orçamento
+              </button>
+            )
+          )}
           {pending && (
             <a
               className="button whatsapp"
@@ -255,60 +270,47 @@ export function QuotationDialog({ quotation: q }: { quotation: Quotation }) {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MessageCircle size={16} /> Enviar resumo
+              <MessageCircle size={17} /> Enviar no WhatsApp
             </a>
           )}
-          {!store.legacy && (
-            <button onClick={() => open({ type: "quote", quotation: q, copy: true })}>
-              <Copy size={16} /> Usar como modelo
-            </button>
-          )}
-          {q.customerId && (
-            <button onClick={() => openCustomer(q.customerId!)}>
-              <UserRound size={16} /> Ver cliente
-            </button>
-          )}
-          {(pending || status === "rejected") && !order && (
-            <button onClick={() => open({ type: "quote", quotation: q })}>
-              <Pencil size={16} /> Editar
-            </button>
-          )}
+          <button disabled={pdfBusy} onClick={() => downloadQuotation(q)}>
+            <Download size={17} /> {status === "sold" ? "Baixar comprovante" : "Baixar PDF"}
+          </button>
         </div>
-        {order ? (
-          <div className="form-actions">
-            <button className="primary" onClick={() => open({ type: "order-detail", order })}>
-              <ClipboardList size={16} /> Abrir ordem de serviço
-            </button>
-          </div>
-        ) : (
-          (pending || status === "rejected") && (
-            <div className="form-actions">
-              {status === "rejected" ? (
-                <button disabled={busy} onClick={() => mark("open")}>
-                  Reabrir orçamento
-                </button>
-              ) : (
-                <button className="push-left" disabled={busy} onClick={() => mark("rejected")}>
-                  <X size={16} /> Cliente recusou
-                </button>
-              )}
-              {status === "open" && (
+        {!store.legacy && (
+          <details className="more-actions">
+            <summary>Mais opções</summary>
+            <div className="detail-actions">
+              {status === "open" && !order && (
                 <button disabled={busy} onClick={() => mark("approved")}>
                   <Check size={16} /> Cliente aprovou
                 </button>
               )}
-              {pending && (
+              {pending && !order && (
                 <>
-                  <button onClick={() => open({ type: "order", quotation: q })}>
-                    <ClipboardList size={16} /> Abrir ordem
+                  <button disabled={busy} onClick={() => mark("rejected")}>
+                    <X size={16} /> Cliente recusou
                   </button>
-                  <button className="primary" onClick={() => open({ type: "sell", quotation: q })}>
-                    <ShoppingCart size={16} /> Registrar venda
+                  <button onClick={() => open({ type: "order", quotation: q })}>
+                    <ClipboardList size={16} /> Abrir ordem de serviço
                   </button>
                 </>
               )}
+              {(pending || status === "rejected") && !order && (
+                <button onClick={() => open({ type: "quote", quotation: q })}>
+                  <Pencil size={16} /> Editar
+                </button>
+              )}
+              <button onClick={() => open({ type: "quote", quotation: q, copy: true })}>
+                <Copy size={16} /> Usar como modelo
+              </button>
+              {q.customerId && (
+                <button onClick={() => openCustomer(q.customerId!)}>
+                  <UserRound size={16} /> Ver cliente
+                </button>
+              )}
             </div>
-          )
+          </details>
         )}
       </div>
     </Modal>

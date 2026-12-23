@@ -1,13 +1,14 @@
-import type { Metadata } from "next";
+import { publicPage } from "@/lib/site";
 import { configured, currentPlan, supabase } from "@/lib/supabase";
 import { supportNumber } from "@/lib/admin";
 import { localDay, NO_SUBSCRIPTION, type Access, type Subscription } from "@/lib/subscription";
 import { planOptions } from "@/lib/plans";
 import PlansPage, { type PlansAccount } from "@/components/plans-page";
-export const metadata: Metadata = {
-  title: "ExtinPro · Planos e assinatura",
-  description: "Plano mensal, semestral ou anual, com o sistema completo em todos.",
-};
+export const metadata = publicPage(
+  "/assinatura",
+  "ExtinPro · Planos e preços",
+  "Preços do sistema para lojas de extintores: plano mensal, semestral ou anual, com tudo incluído. Pagamento por Pix.",
+);
 export const dynamic = "force-dynamic";
 
 // Conta de quem está com a sessão aberta, inclusive sem acesso ao painel: é

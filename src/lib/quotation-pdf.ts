@@ -3,7 +3,8 @@ import { createDocument, display, type Column, type Fonts } from "./pdf";
 
 export const quotationNumber = (q: Quotation) => documentNumber(q.number, q.date);
 export const quotationTotal = (q: Quotation) => itemsTotal(q.items);
-export const quotationFilename = (q: Quotation) => `orcamento-${q.date.slice(0, 4)}-${String(q.number).padStart(4, "0")}.pdf`;
+const isSale = (q: Quotation) => ["sold", "cancelled"].includes(q.status ?? "sold");
+export const quotationFilename = (q: Quotation) => `${isSale(q) ? "venda" : "orcamento"}-${q.date.slice(0, 4)}-${String(q.number).padStart(4, "0")}.pdf`;
 export const ITEM_COLUMNS: Column[] = [
   { title: "Produto ou serviço", width: 88 },
   { title: "Qtd.", width: 16, right: true },
@@ -20,7 +21,7 @@ export async function createQuotationPdf(q: Quotation, fonts?: Fonts, demo = fal
   const sold = status === "sold";
   const number = quotationNumber(q);
   const pdf = await createDocument({
-    kind: [sold ? "ORÇAMENTO / VENDA" : status === "cancelled" ? "VENDA CANCELADA" : "ORÇAMENTO", "Orçamento"],
+    kind: [sold ? "VENDA" : status === "cancelled" ? "VENDA CANCELADA" : "ORÇAMENTO", isSale(q) ? "Venda" : "Orçamento"],
     number,
     subject: `${sold ? "Venda" : "Proposta"} para ${q.client}`,
     company: q.company,
@@ -44,7 +45,7 @@ export async function createQuotationPdf(q: Quotation, fonts?: Fonts, demo = fal
     pdf.space(7);
     pdf.section("Observações", q.notes);
   }
-  return pdf.finish(`Orçamento ${number} · ${sold ? `Venda registrada em ${display(soldOn)}` : `Emitido em ${display(q.date)}`}`);
+  return pdf.finish(`${isSale(q) ? "Venda" : "Orçamento"} ${number} · ${sold ? `Registrada em ${display(soldOn)}` : `Emitido em ${display(q.date)}`}`);
 }
 
 export async function downloadQuotationPdf(q: Quotation, demo = false) {

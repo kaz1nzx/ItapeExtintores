@@ -36,7 +36,7 @@ const read = (e: FormEvent<HTMLFormElement>) => {
 function Form({
   title,
   subtitle,
-  submitLabel = "Salvar registro",
+  submitLabel = "Salvar",
   disabled,
   wide,
   command,
@@ -64,12 +64,20 @@ function Form({
   );
 }
 
+// Próximo código livre, para quem está começando não precisar inventar um.
+const nextCode = (products: Product[], prefix: string) => {
+  const used = new Set(products.map((p) => p.sku.toUpperCase()));
+  let n = 1;
+  while (used.has(`${prefix}-${String(n).padStart(3, "0")}`)) n++;
+  return `${prefix}-${String(n).padStart(3, "0")}`;
+};
 const TYPES = ["Pó ABC", "Pó BC", "CO₂", "Água", "Espuma", "Outro"];
 const SERVICES = ["Recarga", "Manutenção", "Teste hidrostático", "Instalação", "Visita", "Outro"];
 // Produto com estoque ou serviço. O tipo não muda depois de cadastrado: um tem
 // estoque e custo médio, o outro não.
 export function ProductForm({ product, service = false }: { product?: Product; service?: boolean }) {
   const { store } = useShop();
+  const [price, setPrice] = useState(product ? String(product.price / 100) : "");
   const isService = product?.service ?? service;
   const types = isService ? SERVICES : TYPES;
   return (
@@ -103,17 +111,17 @@ export function ProductForm({ product, service = false }: { product?: Product; s
       </label>
       <div className="form-grid">
         <label>
-          Código / SKU
+          Código
           <input
             name="sku"
-            defaultValue={product?.sku}
-            placeholder={isService ? "SRV-001" : "EXT-006"}
+            defaultValue={product?.sku ?? nextCode(store.products, isService ? "SRV" : "EXT")}
             required
             maxLength={120}
           />
+          <span className="field-note">Sugerido pelo sistema. Troque se já usa outro.</span>
         </label>
         <label>
-          Capacidade {isService && <span className="optional">(opcional)</span>}
+          {isService ? "Capacidade" : "Tamanho (capacidade)"} {isService && <span className="optional">(opcional)</span>}
           <input
             name="capacity"
             defaultValue={product?.capacity}
@@ -132,7 +140,7 @@ export function ProductForm({ product, service = false }: { product?: Product; s
         </label>
         {!isService && (
           <label>
-            Estoque mínimo
+            Avisar quando restarem
             <input
               name="minimum"
               type="number"
@@ -142,44 +150,60 @@ export function ProductForm({ product, service = false }: { product?: Product; s
               step="1"
               required
             />
+            <span className="field-note">Estoque mínimo, em unidades</span>
           </label>
         )}
         <label>
-          {isService ? "Custo por execução (R$)" : "Custo unitário (R$)"}
+          {isService ? (
+            <span>
+              Quanto custa fazer (R$) <span className="muted">(opcional)</span>
+            </span>
+          ) : "Quanto você paga (R$)"}
           <input
             name="cost"
             type="number"
-            defaultValue={(product?.cost ?? 0) / 100}
+            inputMode="decimal"
+            placeholder="0,00"
+            defaultValue={product ? product.cost / 100 : ""}
             min="0"
             max="1000000"
             step="0.01"
-            required
+            required={!isService}
             readOnly={!!product && product.stock > 0}
           />
+          <span className="field-note">{isService ? "Não sabe? Deixe em branco" : "Custo de cada um"}</span>
         </label>
         <label>
           Preço de venda (R$)
           <input
             name="price"
             type="number"
-            defaultValue={(product?.price ?? 0) / 100}
+            inputMode="decimal"
+            placeholder="0,00"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
             min="0"
             max="1000000"
             step="0.01"
             required
           />
+          <span className={`field-note ${price !== "" && Number(price) === 0 ? "warn" : ""}`}>
+            {price !== "" && Number(price) === 0 ? "Preço zerado: vai sair de graça na venda." : "Quanto o cliente paga"}
+          </span>
         </label>
         <label>
-          Imposto sobre venda (%)
+          Imposto sobre a venda (%)
           <input
             name="tax"
             type="number"
+            inputMode="decimal"
             defaultValue={product?.tax ?? 0}
             min="0"
             max="100"
             step="0.01"
             required
           />
+          <span className="field-note">Não sabe? Deixe 0 e pergunte ao contador</span>
         </label>
         {!store.legacy && (
           <label>
@@ -193,7 +217,7 @@ export function ProductForm({ product, service = false }: { product?: Product; s
               step="1"
               required
             />
-            <span className="field-note">0 para não agendar aviso</span>
+            <span className="field-note">12 para recarga anual, 0 para não avisar</span>
           </label>
         )}
       </div>
@@ -203,9 +227,8 @@ export function ProductForm({ product, service = false }: { product?: Product; s
           {isService
             ? "No custo, some o que cada execução consome: pó, gás, selo, anel, mão de obra por peça."
             : product?.stock
-              ? "O custo médio é atualizado automaticamente a cada compra."
-              : "O produto começa sem estoque. Depois, registre uma entrada para adicionar unidades."}{" "}
-          Informe a alíquota aplicável à sua operação.
+              ? "O custo é calculado sozinho a cada compra, por isso não dá para mudar aqui."
+              : "O produto começa com zero no estoque. Depois de salvar, use Dar entrada para informar quantos você tem."}
         </span>
       </p>
     </Form>
@@ -236,13 +259,14 @@ export function PurchaseForm({ product }: { product?: Product }) {
   return (
     <Form
       title="Entrada de estoque"
-      subtitle="Adicione quantos produtos vieram na mesma remessa. Data e fornecedor valem para todos."
+      subtitle="Informe quantos chegaram e quanto você pagou por cada um."
+      submitLabel="Salvar entrada"
       wide
       disabled={list.incomplete || !!plan.problem}
       command={({ text }) => {
         const shared = {
           date,
-          party: text("party"),
+          party: text("party") || "Não informado",
           ...(plan.payment && !store.legacy ? { payment: plan.payment } : {}),
         };
         return list.items.length === 1
@@ -264,8 +288,10 @@ export function PurchaseForm({ product }: { product?: Product }) {
           />
         </label>
         <label>
-          Fornecedor
-          <input name="party" placeholder="Nome do fornecedor" required maxLength={120} />
+          <span>
+            Fornecedor <span className="muted">(opcional)</span>
+          </span>
+          <input name="party" placeholder="De quem comprou" maxLength={120} />
         </label>
       </div>
       {!store.legacy && <PaymentFields plan={plan} />}
@@ -294,7 +320,7 @@ export function ExpenseForm() {
     >
       <label>
         Descrição
-        <input name="description" autoFocus required maxLength={120} placeholder="Ex.: Transporte e entregas" />
+        <input name="description" autoFocus required maxLength={120} placeholder="Ex.: Aluguel, luz, combustível" />
       </label>
       <div className="form-grid">
         <label>

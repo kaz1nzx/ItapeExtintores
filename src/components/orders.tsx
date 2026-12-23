@@ -88,12 +88,12 @@ export default function OrdersPage() {
         </div>
       </div>
       {list.items.length ? (
-        <div className="table-scroll" aria-busy={list.loading || undefined}>
+        <div className="table-scroll cards" aria-busy={list.loading || undefined}>
           <table>
             <thead>
               <tr>
-                <th>Ordem</th>
                 <th>Cliente</th>
+                <th>Número</th>
                 <th>Extintores</th>
                 <th>Entrega</th>
                 <th>Total</th>
@@ -108,10 +108,10 @@ export default function OrdersPage() {
                 const number = documentNumber(o.number, o.openedOn);
                 return (
                   <tr key={o.id}>
-                    <td className="strong">{number}</td>
-                    <td className="strong">{o.client}</td>
-                    <td>{o.units.length || "—"}</td>
-                    <td>
+                    <td className="strong cell-title">{o.client}</td>
+                    <td data-label="Número">{number}</td>
+                    <td data-label="Extintores" className={o.units.length ? "" : "cell-empty"}>{o.units.length || "—"}</td>
+                    <td data-label={o.finishedOn ? "Entregue em" : "Entrega"}>
                       {o.finishedOn
                         ? displayDate(o.finishedOn)
                         : o.promisedOn
@@ -121,13 +121,15 @@ export default function OrdersPage() {
                         <span className="badge warning">Atrasada</span>
                       )}
                     </td>
-                    <td className="strong">{o.items.length ? money(itemsTotal(o.items)) : "—"}</td>
-                    <td>
+                    <td data-label="Total" className={`strong ${o.items.length ? "" : "cell-empty"}`}>
+                      {o.items.length ? money(itemsTotal(o.items)) : "—"}
+                    </td>
+                    <td className="cell-badge">
                       <OrderBadge status={o.status} />
                     </td>
-                    <td>
+                    <td className="cell-actions">
                       <button
-                        className="text-button"
+                        className="text-button row-open"
                         onClick={() => open({ type: "order-detail", order: o })}
                         aria-label={`Abrir ordem ${number} de ${o.client}`}
                       >
@@ -387,7 +389,7 @@ export function OrderDialog({ order: given }: { order: Order }) {
           )}
         </dl>
         {o.units.length > 0 && (
-          <div className="table-scroll compact">
+          <div className="table-scroll compact cards">
             <table>
               <thead>
                 <tr>
@@ -406,18 +408,18 @@ export function OrderDialog({ order: given }: { order: Order }) {
               <tbody>
                 {o.units.map((u) => (
                   <tr key={u.unitId}>
-                    <td className="strong">
+                    <td className="strong cell-title">
                       {u.type} {u.capacity}
                     </td>
-                    <td>{u.serial || "—"}</td>
-                    <td>{u.location || "—"}</td>
+                    <td data-label="Cilindro">{u.serial || "—"}</td>
+                    <td data-label="Local" className={u.location ? "" : "cell-empty"}>{u.location || "—"}</td>
                     {o.status === "done" && (
                       <>
-                        <td>
+                        <td data-label="Nível">
                           {u.level}º{u.hydro && " + teste"}
                         </td>
-                        <td>{u.seal || "—"}</td>
-                        <td>
+                        <td data-label="Selo">{u.seal || "—"}</td>
+                        <td data-label="Resultado">
                           <span className={`badge ${u.result === "condemned" ? "warning" : "success"}`}>
                             {u.result === "condemned" ? "Condenado" : "Aprovado"}
                           </span>

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useId, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useId, useState, type ReactNode } from "react";
 import {
   X,
   FireExtinguisher,
@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { money } from "@/lib/domain";
 import { formatPercent, trend } from "@/lib/insights";
+// Janela aberta por cima: responde se ainda não pode fechar (há algo digitado
+// ou um envio em andamento). O botão Voltar do celular pergunta antes.
+export const modalGuard: { current: (() => boolean) | null } = { current: null };
+const ModalClose = createContext<(() => void) | null>(null);
+// Fechar a janela pelo caminho que pergunta antes de descartar.
+export const useModalClose = () => useContext(ModalClose);
 export function Modal({
   title,
   subtitle,
@@ -30,22 +36,48 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const typed = useRef(false);
+  const [asking, setAsking] = useState(false);
+  // Devolve true quando a janela continua aberta.
+  const hold = () => {
+    if (busy) return true;
+    if (typed.current) setAsking(true);
+    return typed.current;
+  };
+  const leave = () => {
+    if (!hold()) close();
+  };
+  const holding = useRef(hold);
+  holding.current = hold;
   useEffect(() => {
     const d = ref.current;
     d?.showModal();
-    return () => d?.close();
+    const below = modalGuard.current;
+    const guard = () => holding.current();
+    modalGuard.current = guard;
+    return () => {
+      modalGuard.current = below;
+      d?.close();
+    };
   }, []);
   return (
+    <ModalClose.Provider value={leave}>
     <dialog
       ref={ref}
       className={`modal ${wide ? "modal-wide" : ""}`}
       aria-labelledby={titleId}
+      onInput={() => (typed.current = true)}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        leave();
+      }}
+      // O navegador fecha no segundo Esc mesmo com o cancelamento recusado.
+      onClose={(e) => {
+        const d = ref.current;
+        if (d && e.target === d && d.isConnected && !d.open) d.showModal();
       }}
       onClick={(e) => {
-        if (e.target === ref.current && !busy) close();
+        if (e.target === ref.current) leave();
       }}
     >
       <div className="modal-inner">
@@ -57,7 +89,7 @@ export function Modal({
           <button
             type="button"
             className="icon-button"
-            onClick={close}
+            onClick={leave}
             disabled={busy}
             aria-label="Fechar janela"
           >
@@ -65,6 +97,42 @@ export function Modal({
           </button>
         </div>
         {children}
+      </div>
+    </dialog>
+    {asking && <Discard onKeep={() => setAsking(false)} onDiscard={close} />}
+    </ModalClose.Provider>
+  );
+}
+function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="modal discard"
+      role="alertdialog"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onKeep();
+      }}
+    >
+      <div className="modal-inner">
+        <h2 id={titleId}>Descartar o que você digitou?</h2>
+        <p>Se sair agora, estas informações não serão salvas.</p>
+        <div className="discard-actions">
+          <button type="button" className="primary" onClick={onKeep} autoFocus>
+            Continuar preenchendo
+          </button>
+          <button type="button" onClick={onDiscard}>
+            Descartar e sair
+          </button>
+        </div>
       </div>
     </dialog>
   );
@@ -103,7 +171,6 @@ export function Empty({
   );
 }
 export function Metric({
-  index,
   title,
   value,
   detail,
@@ -113,7 +180,6 @@ export function Metric({
   negative = false,
   trend,
 }: {
-  index: number;
   title: string;
   value: ReactNode;
   detail: string;
@@ -126,12 +192,7 @@ export function Metric({
   return (
     <article className={`metric ${highlight ? "highlight" : ""} ${negative ? "negative" : ""}`}>
       <div className="metric-heading">
-        <span>
-          <span className="metric-index">
-            {String(index).padStart(2, "0")}
-          </span>
-          {title}
-        </span>
+        <span>{title}</span>
         <span className={`metric-icon ${color}`}>
           <Icon size={18} />
         </span>

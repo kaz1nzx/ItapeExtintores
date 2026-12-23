@@ -38,21 +38,15 @@ export default function Onboarding({
     blocked?: string;
   }[] = [
     {
-      id: "company",
-      title: "Cadastre sua empresa",
-      text: "Nome, CNPJ e contatos saem nos orçamentos.",
-      done: !!store.company,
-    },
-    {
       id: "product",
       title: "Cadastre o primeiro produto",
-      text: "Código, capacidade, custo e preço de venda.",
+      text: "Nome, tamanho, quanto você paga e por quanto vende.",
       done: hasProduct,
     },
     {
       id: "purchase",
-      title: "Registre uma entrada de estoque",
-      text: "As unidades compradas e o custo de cada uma.",
+      title: "Informe quantos você tem",
+      text: "É a entrada de estoque: a quantidade e o custo de cada um.",
       // A janela de dados só traz os meses recentes; o total vem de counts.
       done: (store.counts?.purchases ?? 0) > 0 || store.movements.some((m) => m.kind === "purchase"),
       blocked: hasProduct ? undefined : "Cadastre um produto antes",
@@ -60,9 +54,15 @@ export default function Onboarding({
     {
       id: "sale",
       title: "Registre a primeira venda",
-      text: "O orçamento em PDF e a validade saem juntos.",
+      text: "O estoque baixa e o comprovante em PDF sai sozinho.",
       done: (store.counts?.sales ?? 0) > 0 || store.movements.some((m) => m.kind === "sale"),
-      blocked: hasStock ? undefined : "Registre uma entrada de estoque antes",
+      blocked: hasStock ? undefined : "Informe quantos você tem antes",
+    },
+    {
+      id: "company",
+      title: "Complete os dados da empresa",
+      text: "O endereço e o telefone saem nos orçamentos.",
+      done: !!store.company?.address && !!store.company.phone,
     },
     {
       id: "goal",

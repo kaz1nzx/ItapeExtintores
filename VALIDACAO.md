@@ -89,7 +89,6 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 - Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Nenhum e-mail de verdade foi enviado; a entrega depende do SMTP configurado no projeto.
 - O pagamento é registrado à mão pelo administrador. Não há cobrança automática.
 - O limite de cadastros por IP e por e-mail fica na memória do servidor. Na Vercel, cada instância conta separado.
-- O cadastro ainda não apresenta termos de uso nem política de privacidade.
 
 ## Loja completa (19/12/2026)
 
@@ -113,3 +112,18 @@ A função preexistente `public.rls_auto_enable()`, usada como event trigger par
 ### Limites
 
 - Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Sem ele, a página mostra os preços padrão e o painel registra só pagamentos de um mês.
+
+## Facilidade de uso (23/12/2026)
+
+- `npm test` (110 testes, 4 novos: cidade/UF/CEP em três campos, busca sem acento, endereço de cada tela e endereços enviados ao Google), `npm run check` e `npm run build`: aprovados.
+- SQL em PGlite: banco novo e banco publicado com contas, com o `upgrade.sql` aplicado duas vezes em cada um. `verify.sql` passou a cobrir a busca sem acento. Regras do site e do banco comparadas de novo com operações sorteadas: iguais.
+- Edge em 390 px, com o SQL do projeto em PGlite: página de entrada, cadastro com erros, primeira explicação, produto, venda sem estoque com a entrada feita por cima, comprovante, botão Voltar (janela, tela, menu e ficha), recarregar, janela com dados digitados, buscas, sair e entrar.
+- Repetidos com os textos novos: operação da loja, cadastro e assinatura, planos, tutorial, demonstração em 1440 e 390 px, e o site novo sobre dois bancos sem a atualização.
+- Google: `robots.txt`, `sitemap.xml` e a permissão de cada página conferidos no site rodando. Páginas públicas liberadas; sistema, painel, demonstração e telas de senha fora das buscas.
+- Demonstração medida em 1366, 390 e 320 px: sem transbordamento, texto a partir de 14 px, contraste mínimo de 4,5 e botões com 40 px ou mais. As exceções são o subtítulo “GESTÃO” do logotipo e os links no meio de frases.
+
+### Limites
+
+- Não executado no Supabase real: falta aplicar o `upgrade.sql` atual. Sem ele, as buscas de orçamentos, ordens e extintores continuam exigindo acento.
+- Não testado em aparelho físico nem com clientes. O celular foi simulado no Edge.
+- Os textos de privacidade e termos não passaram por revisão jurídica.

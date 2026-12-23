@@ -1,34 +1,32 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, TriangleAlert, X } from "lucide-react";
-import { TUTORIAL, type TutorialPage } from "@/lib/tutorial";
+import { TUTORIAL, TUTORIAL_START } from "@/lib/tutorial";
+import type { Page } from "@/lib/pages";
 
-// Tempo mínimo em cada parte, só na primeira leitura.
-const HOLD_SECONDS = 4;
-
-// Tutorial ao lado da tela de que fala. Na primeira vez (required) não fecha:
-// cada parte precisa ser lida até o fim. Depois, pelo menu, é livre.
+// Guia do sistema. Na primeira vez são poucas partes, com o essencial para
+// começar; cada tela explica o resto na primeira visita (screen-tip). Pelo menu
+// abre o guia completo, direto no assunto da tela em que a pessoa está.
 export default function Tutorial({
-  required,
+  first,
+  from,
   onPage,
   onClose,
 }: {
-  required: boolean;
-  onPage: (page: TutorialPage) => void;
+  first: boolean;
+  from: Page;
+  onPage: (page: Page) => void;
   onClose: () => void;
 }) {
+  const steps = first ? TUTORIAL_START : TUTORIAL;
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [index, setIndex] = useState(0);
-  // Quantas partes já foram lidas: voltar a uma delas não espera de novo.
-  const [read, setRead] = useState(0);
-  const [wait, setWait] = useState(HOLD_SECONDS);
-  const [atEnd, setAtEnd] = useState(false);
-  const [agreed, setAgreed] = useState(false);
-  const step = TUTORIAL[index];
-  const last = index === TUTORIAL.length - 1;
-  const holding = required && index >= read;
+  const [index, setIndex] = useState(() =>
+    first || from === "overview" ? 0 : Math.max(0, steps.findIndex((s) => s.page === from)),
+  );
+  const step = steps[index];
+  const last = index === steps.length - 1;
 
   useEffect(() => {
     const d = dialog.current;
@@ -38,36 +36,11 @@ export default function Tutorial({
   const showPage = useRef(onPage);
   showPage.current = onPage;
   useEffect(() => {
-    showPage.current(TUTORIAL[index].page);
+    showPage.current(steps[index].page);
     body.current?.scrollTo(0, 0);
     heading.current?.focus();
-    setWait(HOLD_SECONDS);
-    const timer = window.setInterval(() => setWait((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [index]);
-  // Chegou ao fim do texto, inclusive quando ele cabe inteiro na tela.
-  useEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    setAtEnd(false);
-    const measure = () => {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) setAtEnd(true);
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    el.addEventListener("scroll", measure, { passive: true });
-    return () => {
-      observer.disconnect();
-      el.removeEventListener("scroll", measure);
-    };
-  }, [index]);
+  }, [index, steps]);
 
-  const blocked = holding && (wait > 0 || !atEnd);
-  function next() {
-    setRead((r) => Math.max(r, index + 1));
-    if (last) onClose();
-    else setIndex(index + 1);
-  }
   return (
     <dialog
       ref={dialog}
@@ -75,32 +48,26 @@ export default function Tutorial({
       aria-labelledby="tutorial-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!required) onClose();
-      }}
-      // O navegador fecha no segundo Esc mesmo com o cancelamento recusado.
-      onClose={() => {
-        if (required) dialog.current?.showModal();
+        onClose();
       }}
     >
       <header className="tutorial-top">
         <div>
           <span className="eyebrow">
-            Tutorial · parte {index + 1} de {TUTORIAL.length}
+            {first ? "Como funciona" : "Tutorial"} · parte {index + 1} de {steps.length}
           </span>
-          {!required && (
-            <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar tutorial">
-              <X size={18} />
-            </button>
-          )}
+          <button type="button" className="tutorial-skip" onClick={onClose}>
+            {first ? "Pular" : "Fechar"} <X size={16} />
+          </button>
         </div>
         <div className="tutorial-track" aria-hidden="true">
-          <i style={{ width: `${((index + 1) / TUTORIAL.length) * 100}%` }} />
+          <i style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
         </div>
-        {!required && (
+        {!first && (
           <label className="tutorial-jump">
             <span className="sr-only">Ir para o assunto</span>
             <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
-              {TUTORIAL.map((s, i) => (
+              {steps.map((s, i) => (
                 <option key={s.title} value={i}>
                   {i + 1}. {s.title}
                 </option>
@@ -135,28 +102,17 @@ export default function Tutorial({
             </span>
           </p>
         )}
-        {last && required && (
-          <label className="tutorial-agree">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            <span>
-              <strong>Li o tutorial com atenção</strong>
-              Sei onde colocar cada informação e onde rever o tutorial.
-            </span>
-          </label>
-        )}
       </div>
       <footer className="tutorial-actions">
-        <button type="button" onClick={() => setIndex(index - 1)} disabled={index === 0}>
-          <ArrowLeft size={16} /> Voltar
-        </button>
-        <button type="button" className="primary" onClick={next} disabled={blocked || (last && required && !agreed)}>
-          {holding && !atEnd ? (
-            "Role até o fim do texto"
-          ) : blocked ? (
-            `Leia com atenção · ${wait}`
-          ) : last ? (
+        {index > 0 && (
+          <button type="button" onClick={() => setIndex(index - 1)}>
+            <ArrowLeft size={16} /> Voltar
+          </button>
+        )}
+        <button type="button" className="primary" onClick={() => (last ? onClose() : setIndex(index + 1))}>
+          {last ? (
             <>
-              {required ? "Começar a usar" : "Concluir"} <Check size={16} />
+              {first ? "Começar a usar" : "Concluir"} <Check size={16} />
             </>
           ) : (
             <>

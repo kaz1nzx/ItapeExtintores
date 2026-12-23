@@ -6,16 +6,16 @@ import AuthShell, { PasswordField, post } from "./auth-shell";
 import { problem } from "./primitives";
 
 const story = {
-  title: ["Sua operação", "sob", "controle"],
-  text: "Do primeiro extintor em estoque ao resultado do mês. Tudo conectado, tudo no seu controle.",
+  title: ["Sua loja", "sob", "controle"],
+  text: "Estoque, vendas e aviso de recarga da sua loja de extintores, no celular ou no computador.",
   specs: [
-    { label: "Estoque sempre à vista", icon: Boxes },
-    { label: "Clareza para suas decisões", icon: ChartNoAxesCombined },
-    { label: "Acesso protegido à sua gestão", icon: ShieldCheck },
+    { label: "Veja o estoque na hora", icon: Boxes },
+    { label: "Saiba quanto vendeu no mês", icon: ChartNoAxesCombined },
+    { label: "Só você entra na sua conta", icon: ShieldCheck },
   ],
 };
 
-export function RecoverForm() {
+export function RecoverForm({ support }: { support: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export function RecoverForm() {
     }
   }
   return (
-    <AuthShell {...story}>
+    <AuthShell {...story} support={support}>
       <span className="pill">
         <span className="dot" /> Recuperar acesso
       </span>
@@ -68,7 +68,7 @@ export function RecoverForm() {
   );
 }
 
-export function NewPasswordForm({ email }: { email: string }) {
+export function NewPasswordForm({ email, support }: { email: string; support: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -84,7 +84,7 @@ export function NewPasswordForm({ email }: { email: string }) {
     }
   }
   return (
-    <AuthShell {...story}>
+    <AuthShell {...story} support={support}>
       <span className="pill">
         <span className="dot" /> Recuperar acesso
       </span>

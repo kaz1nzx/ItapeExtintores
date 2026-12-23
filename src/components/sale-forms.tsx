@@ -1,9 +1,9 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Info } from "lucide-react";
+import { PurchaseForm } from "./operation-form";
 import {
   ALERT_DAYS,
-  DEFAULT_PAYMENT_TERMS,
   VALIDITY_MONTHS,
   addMonths,
   daysBefore,
@@ -13,6 +13,7 @@ import {
   money,
   type Command,
   type Customer,
+  type Product,
   type Quotation,
   type Validity,
 } from "@/lib/domain";
@@ -31,9 +32,10 @@ import {
   usePayment,
 } from "./fields";
 import { Modal, displayDate } from "./primitives";
-import { useShop, useSubmit } from "./shop";
+import { ShopProvider, useShop, useSubmit } from "./shop";
 
 const QUOTE_DAYS = 15;
+const TERMS = "A combinar";
 
 // Venda ou orçamento: os mesmos itens e cliente. A venda baixa o estoque e
 // registra o pagamento; o orçamento só guarda a proposta, até ser aprovado.
@@ -52,7 +54,10 @@ export default function SaleForm({
   // Aviso de recarga que esta venda atende.
   validity?: Validity;
 }) {
-  const { store, close, now, downloadQuotation } = useShop();
+  const shop = useShop();
+  const { store, close, now, downloadQuotation } = shop;
+  // Entrada de estoque por cima da venda: nada do que foi digitado se perde.
+  const [restock, setRestock] = useState<Product | null>(null);
   const selling = kind === "sale";
   const editing = quotation && !copy ? quotation : undefined;
   const products = store.products.filter((p) => p.active);
@@ -80,11 +85,17 @@ export default function SaleForm({
   const [track, setTrack] = useState(true);
   const plan = usePayment(list.total, date, "in");
   // Na venda, as condições do documento acompanham o pagamento escolhido até
-  // alguém escrever outra coisa.
+  // alguém escrever outra coisa. No orçamento, repetem as do último da loja.
+  const [usual] = useState(
+    () =>
+      store.quotations
+        .filter((q) => q.status && q.status !== "sold")
+        .sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number)[0]?.paymentTerms || TERMS,
+  );
   const [typedTerms, setTerms] = useState<string | null>(quotation?.paymentTerms ?? null);
   const terms =
     typedTerms ??
-    (selling && !store.legacy && plan.payment ? paymentText(plan.payment) : DEFAULT_PAYMENT_TERMS);
+    (selling && !store.legacy && plan.payment ? paymentText(plan.payment) : usual);
   const { busy, error, submit } = useSubmit((saved) => {
     if (!selling && saved.quotation) downloadQuotation(saved.quotation);
   });
@@ -137,6 +148,7 @@ export default function SaleForm({
   }
 
   return (
+    <>
     <Modal
       title={
         selling
@@ -149,8 +161,8 @@ export default function SaleForm({
         validity
           ? `Recarga de ${validity.client}: ao salvar, o aviso atual é encerrado.`
           : selling
-            ? "Produtos e serviços juntos: a venda, a baixa de estoque e o recebimento são registrados de uma vez."
-            : "Nada sai do estoque nem entra no financeiro até o cliente aprovar e você registrar a venda."
+            ? "Ao salvar, o estoque baixa, o pagamento é registrado e o comprovante sai em PDF."
+            : "É só a proposta: o estoque e o dinheiro não mudam até você registrar a venda."
       }
       close={close}
       busy={busy}
@@ -158,8 +170,8 @@ export default function SaleForm({
     >
       <form onSubmit={send}>
         <fieldset disabled={busy}>
-          <LineItems list={list} />
-          <div className="form-grid">
+          <LineItems list={list} onRestock={selling ? setRestock : undefined} />
+          <div className="form-grid stack">
             <BuyerFields buyer={buyer} setBuyer={setBuyer} />
             <label>
               Data
@@ -189,11 +201,11 @@ export default function SaleForm({
           </div>
           {selling && !store.legacy && <PaymentFields plan={plan} />}
           <label>
-            Condições de pagamento no documento
+            {selling ? "Pagamento escrito no comprovante" : "Condições de pagamento"}
             <input value={terms} onChange={(e) => setTerms(e.target.value)} required maxLength={240} />
           </label>
           <label>
-            Observações do orçamento <span className="optional">(opcional)</span>
+            Observações <span className="optional">(opcional)</span>
             <textarea
               name="notes"
               rows={2}
@@ -206,35 +218,32 @@ export default function SaleForm({
             <label className="check">
               <input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />
               <span>
-                <strong>Agendar lembrete de validade</strong>
+                <strong>Lembrar quando estiver perto de vencer</strong>
                 {isDate(date) &&
-                  `Próximo vencimento em ${months.map((m) => displayDate(addMonths(date, m))).join(" e ")}. `}
-                O cliente aparece no calendário {ALERT_DAYS} dias antes.
+                  `Vence em ${months.map((m) => displayDate(addMonths(date, m))).join(" e ")}. `}
+                O sistema avisa você {ALERT_DAYS} dias antes.
               </span>
             </label>
           )}
           <LineTotal list={list} label={selling ? "Total da venda" : "Total do orçamento"} />
-          {list.short?.p &&
-            (selling ? (
-              <div className="form-error" role="alert">
-                Estoque insuficiente de {itemName(list.short.p)}: {list.short.q} unidades pedidas,{" "}
-                {list.short.p.stock} disponíveis.
-              </div>
-            ) : (
-              <p className="hint">
-                <Info size={16} />
-                <span>
-                  Hoje há {list.short.p.stock} un. de {itemName(list.short.p)} em estoque, menos do que este
-                  orçamento pede. Reponha antes de registrar a venda.
-                </span>
-              </p>
-            ))}
-          {selling && !list.short && (
+          {selling && list.short?.p && (
+            <div className="form-error" role="alert">
+              Falta estoque de {itemName(list.short.p)}. Dê entrada ou diminua a quantidade para salvar.
+            </div>
+          )}
+          {!store.legacy && store.company && !store.company.address && (
             <p className="hint">
               <Info size={16} />
               <span>
-                Imposto estimado sobre a venda: {money(tax)}. Ao confirmar, o orçamento é baixado em PDF.
+                O PDF vai sair sem o endereço da sua empresa. Para incluir nos próximos, preencha em
+                Configurações.
               </span>
+            </p>
+          )}
+          {selling && tax > 0 && (
+            <p className="hint">
+              <Info size={16} />
+              <span>Imposto estimado sobre esta venda: {money(tax)}.</span>
             </p>
           )}
           <FormFooter
@@ -246,6 +255,12 @@ export default function SaleForm({
         </fieldset>
       </form>
     </Modal>
+    {restock && (
+      <ShopProvider value={{ ...shop, close: () => setRestock(null) }}>
+        <PurchaseForm product={restock} />
+      </ShopProvider>
+    )}
+    </>
   );
 }
 
@@ -299,7 +314,7 @@ export function SellDialog({ quotation }: { quotation: Quotation }) {
             <label className="check">
               <input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />
               <span>
-                <strong>Agendar lembrete de validade</strong>O cliente aparece no calendário {ALERT_DAYS} dias
+                <strong>Lembrar quando estiver perto de vencer</strong>O sistema avisa você {ALERT_DAYS} dias
                 antes do vencimento.
               </span>
             </label>
@@ -307,7 +322,7 @@ export function SellDialog({ quotation }: { quotation: Quotation }) {
           {(list.short?.p || list.incomplete) && (
             <div className="form-error" role="alert">
               {list.short?.p
-                ? `Estoque insuficiente de ${itemName(list.short.p)}: ${list.short.q} unidades pedidas, ${list.short.p.stock} disponíveis.`
+                ? `Falta estoque de ${itemName(list.short.p)}: a venda pede ${list.short.q} e você tem ${list.short.p.stock}. Dê entrada em Estoque e volte aqui.`
                 : "Um item deste orçamento foi arquivado. Edite o orçamento e escolha outro produto."}
             </div>
           )}

@@ -250,6 +250,11 @@ begin
   select lpad(number::text, 4, '0') || '/' || year into needle from public.itape_quotations where id = old_sale;
   qs := public.itape_quotations(needle, 0);
   if not exists(select 1 from jsonb_array_elements(qs->'items') q where q->>'id' = old_sale::text) then raise exception 'Test failed: quotation search by number'; end if;
+  -- As in src/lib/text.ts: accents, small digits and word order do not matter.
+  if not itape_private.matches('Extintor CO₂ EXT-002 6 kg', '6 co2') or not itape_private.matches('José da Conceição', 'CONCEICAO jose')
+    or not itape_private.matches('Pó ABC', 'po') or itape_private.matches('Extintor CO₂', 'co2 abc') then raise exception 'Test failed: text search'; end if;
+  qs := public.itape_quotations('janéla ANTIGO', 0);
+  if (qs->>'total')::int <> 1 or qs->'items'->0->>'id' <> old_sale::text then raise exception 'Test failed: quotation search ignores accents and word order'; end if;
   qs := public.itape_quotations('', 0);
   if (qs->>'total')::int <> (select count(*) from public.itape_quotations) or jsonb_array_length(qs->'items') <> least(10, (qs->>'total')::int)
     or (qs->'items'->0->>'date')::date <> (select max(date) from public.itape_quotations) then raise exception 'Test failed: quotation list'; end if;
@@ -518,5 +523,5 @@ begin
   execute 'reset role';
 end;
 $$;
-select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search, website signup, single trial per company, trial expiry keeps data, trial extension, plan pricing, automatic block after tolerance, services without stock, customers, installments, returns, quotes, cancellation, service orders, units, partial payment, stock adjustment' as verification;
+select 'PASS: creation, purchase, idempotency, version conflict, oversell, rollback, sale, average cost, historical snapshot, direct write denial, multi-item batch, validity scheduling, renewal, dismissal, owner isolation, anonymous denial, subscription suspension, admin-only management, payment retry, own subscription notice, sales goals, recharge price, activation required, admin audit log, data window, history periods, quotation search without accents, website signup, single trial per company, trial expiry keeps data, trial extension, plan pricing, automatic block after tolerance, services without stock, customers, installments, returns, quotes, cancellation, service orders, units, partial payment, stock adjustment' as verification;
 rollback;

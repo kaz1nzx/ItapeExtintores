@@ -1,7 +1,7 @@
 
 ExtinPro é um sistema de estoque e financeiro construído em Next.js App Router, React, TypeScript e Supabase. O ZIP original serviu de referência funcional; a estrutura Vite foi substituída por Next.js e a interface foi redesenhada.
 
-Orçamentos fica no fim do menu principal, após Relatórios. Cada conta possui uma empresa, cadastrada em **Configurações → Sua empresa**, com nome, complemento da razão social, CNPJ, endereço, cidade/UF/CEP, e-mail, responsável e telefone. O painel identifica a empresa conectada, e os novos orçamentos preservam uma cópia do cadastro na emissão. Editar o cadastro não modifica documentos antigos. Contas novas começam sem empresa predefinida.
+Orçamentos fica no fim do menu principal, após Relatórios. Cada conta possui uma empresa, cadastrada em **Configurações → Sua empresa**, com nome, final da razão social, CNPJ, endereço, cidade/UF/CEP, e-mail, responsável e telefone. O painel identifica a empresa conectada, e os novos orçamentos preservam uma cópia do cadastro na emissão. Editar o cadastro não modifica documentos antigos. Contas novas começam sem empresa predefinida.
 
 ## Abrir o projeto
 
@@ -29,27 +29,27 @@ Em uso local, `localhost`, `127.0.0.1` e `[::1]` são aceitos como origens equiv
 - As tabelas, funções, índices e políticas de acesso já foram criados nesse projeto.
 - `.env.local` contém a URL e a chave **publishable**, sem chave secreta ou `service_role`. A chave publishable é um identificador de projeto; o acesso depende da sessão e das regras no banco.
 - Esse arquivo está ignorado pelo Git. Em outra instalação, copie `.env.example` para `.env.local` e preencha a URL e a chave publishable do painel Supabase.
-- Uma nova empresa cria a própria conta em **/cadastro**, com os mesmos dados de **Configurações → Sua empresa**, e testa o sistema por 3 dias (veja **Cadastro, teste e assinatura**). Criar o usuário em **Authentication → Users** continua funcionando; nesse caso ele aguarda a sua ativação. A mensalidade e o acesso de cada conta ficam em **Administração**.
+- Uma nova empresa cria a própria conta em **/cadastro**, com cinco campos, e testa o sistema por 3 dias (veja **Cadastro, teste e assinatura**). Criar o usuário em **Authentication → Users** continua funcionando; nesse caso ele aguarda a sua ativação. A mensalidade e o acesso de cada conta ficam em **Administração**.
 - Cada conta vê somente sua própria empresa, produtos e registros. Não há compartilhamento entre logins nem várias empresas no mesmo login nesta versão. A conta `teste@gmail.com` foi vinculada à ItapeExtintores, com os dados disponíveis em seus orçamentos anteriores.
 
 ## Como começar
 
 1. Crie a conta em **/cadastro** ou entre na que já existe.
-2. Em **Estoque → Novo produto**, informe código, tipo, capacidade, custo, preço de venda, estoque mínimo e alíquota. Recargas, manutenções, testes e visitas entram em **Estoque → Serviços**, sem quantidade.
-3. Em **Entrada de estoque**, registre as quantidades, o custo de compra e o fornecedor. O cadastro começa com estoque zero.
-4. Use **Nova venda** para registrar cliente, quantidade, preço e data. A baixa de estoque acontece na mesma transação da venda. Informe o WhatsApp do cliente e mantenha **Agendar lembrete de validade** marcado: os extintores vendidos entram no calendário com vencimento em 12 meses.
-   Preencha também as condições de pagamento e, se necessário, as observações. Ao clicar em **Salvar venda e gerar PDF**, o sistema baixa um orçamento numerado com os dados da empresa, cliente, data, todos os produtos, quantidades, valores unitários, subtotais e total e abre a aba **Orçamentos** no menu esquerdo. Nela ficam reunidos os orçamentos de todos os períodos, com busca por cliente ou número e botão **Baixar PDF**. O orçamento preserva os dados da venda mesmo que o cadastro do produto seja alterado depois. Se o download falhar, tente novamente pela aba Orçamentos, sem registrar outra venda.
+2. Em **Estoque → Novo produto**, informe nome, tamanho, quanto paga, preço de venda e com quantas unidades o sistema deve avisar. O código já vem sugerido (EXT-001). Recargas, manutenções, testes e visitas entram em **Estoque → Serviços**, sem quantidade.
+3. Em **Entrada de estoque**, registre as quantidades, o custo de compra e, se quiser, o fornecedor. O cadastro começa com estoque zero.
+4. Use **Nova venda** para registrar cliente, quantidade, preço e data. A baixa de estoque acontece na mesma transação da venda. Informe o WhatsApp do cliente e mantenha **Lembrar quando estiver perto de vencer** marcado: os extintores vendidos entram no calendário com vencimento em 12 meses.
+   Preencha também as condições de pagamento e, se necessário, as observações. Ao clicar em **Salvar venda e gerar PDF**, o sistema baixa um comprovante numerado, com o nome da loja no alto e os dados da empresa, cliente, data, todos os produtos, quantidades, valores unitários, subtotais e total e abre a aba **Orçamentos** no menu esquerdo. Nela ficam reunidos os orçamentos de todos os períodos, com busca por cliente ou número e botão **Baixar PDF**. O orçamento preserva os dados da venda mesmo que o cadastro do produto seja alterado depois. Se o download falhar, tente novamente pela aba Orçamentos, sem registrar outra venda.
 5. Em **Validades**, acompanhe quem precisa de contato: o cliente aparece 30 dias antes do vencimento, com **Avisar** (abre o WhatsApp com a mensagem pronta), **Renovar** (registra a recarga e abre o próximo ciclo de 12 meses) e dispensa. Recargas feitas fora do sistema entram por **Registrar validade**.
 6. Lance aluguel, transporte e outros gastos em **Financeiro → Nova despesa**. Não lance a compra de extintores novamente como despesa. As parcelas ficam em **Financeiro → A receber** e **A pagar**.
 7. Em **Relatórios**, selecione semana ou mês e use **Imprimir / PDF**. Para gerar PDF, escolha “Salvar como PDF” na janela de impressão.
-8. Em **Configurações**, exporte uma cópia JSON dos registros quando necessário.
+8. Em **Configurações**, use **Baixar cópia dos dados** quando quiser guardar os registros (arquivo JSON).
 
 Em **Validades**, clique em qualquer dia do calendário para salvar um lembrete, como “Orçamento para cliente X”, com observações opcionais. O calendário funciona mesmo sem validades cadastradas. Quando faltarem **menos de 30 dias**, aparecem uma notificação no site, um contador ao lado de Validades e um alerta junto do lembrete. Lembretes atrasados continuam avisando até clicar em **Concluir**. Na conta real, os lembretes ficam salvos no Supabase; na demonstração, são descartados ao recarregar.
 
 ## Clientes, orçamentos, ordens e contas
 
 - **Clientes:** cada nome usado em uma venda vira um cadastro. A ficha reúne documento, endereço, extintores, compras, ordens e o que falta receber.
-- **Orçamento antes da venda:** **Novo orçamento** não mexe no estoque nem no dinheiro. Depois, marque **Cliente aprovou** ou **Cliente recusou**, e use **Registrar venda** ou **Abrir ordem**. O número é o mesmo do começo ao fim.
+- **Orçamento antes da venda:** **Novo orçamento** não mexe no estoque nem no dinheiro. Quando o cliente responder, abra o orçamento e use **Registrar venda**. Aprovar, recusar, editar e abrir ordem de serviço ficam em **Mais opções**. O número é o mesmo do começo ao fim.
 - **Pagamento:** à vista, a prazo ou em até 24 parcelas, com datas e valores editáveis. Receber só uma parte deixa o restante em aberto.
 - **Ordem de serviço:** registra os extintores que chegaram e os serviços. Em **Registrar entrega**, informe o nível da manutenção, o selo novo e o teste hidrostático de cada um. A venda é lançada nesse momento, e a ficha do extintor é atualizada.
 - **Cancelar ou devolver:** cancelar é para lançamento feito por engano, e tudo volta como se não tivesse acontecido. Devolver é para o cliente que trouxe itens de volta: conta na data da devolução e abate primeiro as parcelas em aberto.
@@ -59,17 +59,27 @@ A próxima manutenção é sugerida para 12 meses depois, e o próximo teste hid
 
 Na primeira execução do `upgrade.sql` com esta versão, cada nome já usado em vendas vira um cliente, e as vendas, compras e despesas antigas entram no financeiro como pagas na própria data.
 
+## Navegação e busca
+
+- **Página de entrada:** **/** apresenta o sistema para quem não tem conta. Quem já entrou vai direto para **/app**. As imagens são da demonstração (`public/tela-celular.jpg` e `public/tela-computador.jpg`).
+- **Endereço de cada tela:** `/app?tela=estoque`, `/app?tela=clientes&cliente=…`. O botão Voltar do celular fecha a janela aberta ou volta para a tela anterior, e recarregar mantém a tela.
+- **Fechar sem querer:** uma janela com algo digitado pergunta antes de descartar.
+- **Busca:** ignora acento, maiúscula, número pequeno (CO₂ = co2) e a ordem das palavras. A regra existe em `src/lib/text.ts` e em `itape_private.fold`/`matches`. Orçamentos, ordens e extintores são buscados no banco e dependem do `upgrade.sql` atual.
+- **Privacidade e termos:** **/privacidade** e **/termos** descrevem o que o sistema faz hoje. Revise os textos, de preferência com um advogado, e atualize-os se algo mudar.
+- **Google:** as páginas públicas (entrada, planos, cadastro, login, privacidade e termos) podem aparecer nas buscas; o sistema, o painel e a demonstração, não. `/sitemap.xml` e `/robots.txt` usam `APP_ORIGIN`. Para confirmar o site no Google Search Console pela “Tag HTML”, coloque só o código dela em `GOOGLE_SITE_VERIFICATION` na hospedagem e publique de novo.
+- **Atendimento e pagamento:** o horário (13h às 19h) e o aviso de que o pagamento é só por Pix ficam em `src/lib/site.ts`.
+
 ## Acompanhamento do negócio
 
-- **Tutorial:** na primeira vez em uma conta sem registros, um tutorial em 12 partes explica cada tela, com o menu à vista. Ele não fecha antes do fim e pede a leitura de cada parte. Depois, abre pelo botão **Tutorial**, no fim do menu. A leitura fica salva na conta; os textos estão em `src/lib/tutorial.ts`.
-- **Primeiros passos:** uma conta nova vê na Visão geral cinco passos (empresa, primeiro produto, entrada de estoque, primeira venda e meta do mês), cada um com o botão que leva à tela certa. O quadro some quando tudo estiver feito; **Ocultar** vale só para aquele navegador.
+- **Tutorial:** na primeira vez em uma conta sem registros, três partes curtas mostram o essencial, com **Pular** à vista. Cada tela mostra uma dica na primeira visita, até a loja chegar a 20 vendas. O guia completo, em 12 partes, abre pelo botão **Tutorial**, no fim do menu, já no assunto da tela aberta. A leitura fica salva na conta; os textos estão em `src/lib/tutorial.ts`.
+- **Primeiros passos:** uma conta nova vê na Visão geral cinco passos (primeiro produto, entrada de estoque, primeira venda, dados da empresa e meta do mês), cada um com o botão que leva à tela certa. O quadro some quando tudo estiver feito; **Ocultar** vale só para aquele navegador.
 - **Comparação com o período anterior:** os indicadores mostram a variação com seta e sinal. O mês em andamento é comparado com os mesmos dias do mês anterior (1 a 24/09 contra 1 a 24/08); um mês fechado, com o mês anterior inteiro; a semana, com os 7 dias anteriores. Verde é mudança boa (receita subindo, custo caindo) e vermelho, ruim.
 - **Meta de vendas:** defina em **Visão geral → Definir meta**. A barra mostra quanto já entrou, a marca vermelha indica onde as vendas deveriam estar hoje, e o painel calcula quanto falta por dia e onde o mês fecha no ritmo atual. A meta vale do mês escolhido em diante; trocar a meta não altera os meses anteriores.
 - **Previsão de recargas:** em **Validades**, os extintores com validade pendente aparecem por mês de vencimento nos próximos 6 meses, com os já vencidos e não renovados em separado. Informe o **valor médio da recarga** para ver o potencial em reais, e clique em um mês para ver extintores, clientes e potencial.
 
 ## Cadastro, teste e assinatura
 
-1. **Cadastro:** em **/cadastro**, a pessoa informa os dados da empresa (os mesmos campos de Configurações), o e-mail de acesso e uma senha. O CNPJ é conferido pelos dígitos verificadores, inclusive no formato com letras. Só o complemento da razão social e o e-mail da empresa são opcionais.
+1. **Cadastro:** em **/cadastro**, a pessoa informa nome da empresa, CNPJ, WhatsApp, e-mail e uma senha. O erro aparece embaixo do campo. O CNPJ é conferido pelos dígitos verificadores, inclusive no formato com letras. Endereço, cidade e responsável ficam para depois, em **Configurações → Sua empresa**: sem eles, os PDFs saem só com nome, CNPJ, e-mail e telefone.
 2. **Confirmação:** com a confirmação de e-mail ligada no Supabase, chega um link que precisa ser aberto no mesmo navegador do cadastro. Em outro navegador, o e-mail é confirmado e a pessoa entra com a senha.
 3. **Teste de 3 dias:** começa no primeiro acesso, com tudo liberado. Um dia antes do fim, um aviso no topo mostra o prazo, com o botão **Assinar**, que abre a página de planos; antes disso, a data fica em **Configurações**. Cada CNPJ tem um teste: uma segunda conta com o mesmo CNPJ vai direto para a tela de assinatura.
 4. **Fim do teste:** o acesso pausa sozinho. O banco recusa leitura e gravação, mesmo fora do site, e o cliente vê a tela de assinatura com os planos, a contagem do que já cadastrou e o botão **Escolher meu plano**. **Nenhum dado é apagado.**
@@ -89,7 +99,7 @@ Os preços, os dias de teste e a tolerância ficam em **Administração → Pre�
 3. Em **Authentication → Sign In / Providers**, mantenha os novos cadastros (sign-ups) permitidos.
 4. Configure um **SMTP próprio** em Authentication → Emails. O envio de e-mail padrão do Supabase só atende membros da equipe do projeto, com limite muito baixo: sem SMTP, o cliente não recebe o link. A alternativa é desligar **Confirm email**; aí a conta entra direto, sem provar que o e-mail existe, e a recuperação de senha continua dependendo do SMTP.
 5. Se quiser os e-mails em português, traduza os modelos **Confirm signup** e **Reset password** mantendo o link `{{ .ConfirmationURL }}`.
-6. Defina `SUPPORT_WHATSAPP` na hospedagem. Sem ele, o botão de assinar não aparece.
+6. Defina `SUPPORT_WHATSAPP` na hospedagem. Sem ele, somem o botão de assinar e todos os botões de ajuda (página de entrada, login, cadastro e menu).
 7. Em **Administração → Preços e teste**, confira os preços dos três planos.
 
 ## Administração das contas (assinaturas)
@@ -186,7 +196,7 @@ O salvamento depende da conexão com o Supabase. A interface responde imediatame
 
 `database/schema.sql` documenta a instalação em um banco novo. **Não execute novamente no projeto já configurado**: os objetos já existem. `database/hardening-existing-trigger.sql` registra a restrição aplicada à função preexistente de RLS automático.
 
-`database/upgrade.sql` é a atualização cumulativa do banco: remessas com vários produtos, o calendário de validades, o controle de assinaturas com o painel do administrador, a meta de vendas, o valor médio da recarga, o cadastro pelo site com teste grátis, o preço do plano, o bloqueio automático por atraso, e os clientes, orçamentos, contas e ordens de serviço. **Execute no SQL Editor** do projeto já configurado (em um banco novo, depois do `schema.sql`). Pode ser executado mais de uma vez: cria só o que falta (a tabela `itape_validities`, com RLS de leitura pelo dono) e substitui `itape_state` e `itape_private.apply_command` pela versão atual, sem remover tabelas, políticas ou dados. Enquanto não for aplicado, o sistema segue funcionando como antes: a página **Validades** mostra o aviso de atualização, a venda não oferece o lembrete e remessas com vários produtos são recusadas com uma mensagem que indica este arquivo. `database/multi-item-batch.sql` foi incorporado a ele e hoje não faz nada.
+`database/upgrade.sql` é a atualização cumulativa do banco: remessas com vários produtos, o calendário de validades, o controle de assinaturas com o painel do administrador, a meta de vendas, o valor médio da recarga, o cadastro pelo site com teste grátis, a busca sem acento, o preço do plano, o bloqueio automático por atraso, e os clientes, orçamentos, contas e ordens de serviço. **Execute no SQL Editor** do projeto já configurado (em um banco novo, depois do `schema.sql`). Pode ser executado mais de uma vez: cria só o que falta (a tabela `itape_validities`, com RLS de leitura pelo dono) e substitui `itape_state` e `itape_private.apply_command` pela versão atual, sem remover tabelas, políticas ou dados. Enquanto não for aplicado, o sistema segue funcionando como antes: a página **Validades** mostra o aviso de atualização, a venda não oferece o lembrete e remessas com vários produtos são recusadas com uma mensagem que indica este arquivo. `database/multi-item-batch.sql` foi incorporado a ele e hoje não faz nada.
 
 `database/verify.sql` roda os testes de integração com uma conta sintética e desfaz tudo ao final; depois do `upgrade.sql`, deve responder com `PASS`.
 
@@ -206,7 +216,9 @@ As verificações executadas estão em `VALIDACAO.md`.
 src/app/                 Rotas Next.js, login e API
 src/app/admin/           Painel do administrador (contas e assinaturas)
 src/app/assinatura/      Planos mensal, semestral e anual
-src/app/cadastro/        Criação de conta com os dados da empresa
+src/app/cadastro/        Criação de conta, em cinco campos
+src/app/privacidade/     Política de privacidade
+src/app/termos/          Termos de uso
 src/app/auth/callback/   Retorno dos links enviados por e-mail
 src/components/          Interface, formulários e gráfico
 src/lib/domain.ts        Regras compartilhadas e dados de demonstração
@@ -214,6 +226,9 @@ src/lib/apply.ts         Efeito de cada operação (demonstração e resposta im
 src/lib/search.ts        Listas e fichas na demonstração
 src/lib/insights.ts      Comparação de períodos, meta e previsão de recargas
 src/lib/signup.ts        Regras do cadastro, CNPJ e plano
+src/lib/pages.ts         Endereço de cada tela
+src/lib/text.ts          Busca sem acento
+src/lib/tutorial.ts      Textos do tutorial e das dicas
 src/lib/plans.ts         Planos, preços e economia de cada um
 src/lib/subscription.ts  Teste grátis e situação da assinatura
 src/lib/supabase.ts      Cliente Supabase no servidor

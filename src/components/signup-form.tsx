@@ -2,16 +2,18 @@
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarClock, Database, MailCheck, ShieldCheck } from "lucide-react";
-import { money, QUOTATION_COMPANY } from "@/lib/domain";
-import { daysText, signupProblem, signupSchema, type Plan } from "@/lib/signup";
+import { money } from "@/lib/domain";
+import { daysText, PASSWORD_MIN, signupSchema, type Plan } from "@/lib/signup";
 import { planOptions } from "@/lib/plans";
 import AuthShell, { PasswordField, ResendButton, post } from "./auth-shell";
-import CompanyFields, { readCompany } from "./company-fields";
+import { phoneProps, punctuate, readCompany } from "./company-fields";
+import { Field, fieldErrors, useFieldErrors } from "./form-field";
 import { problem } from "./primitives";
 
-export default function SignupForm({ plan }: { plan: Plan }) {
+export default function SignupForm({ plan, support }: { plan: Plan; support: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { errors, show, clear, reset } = useFieldErrors();
   const [confirm, setConfirm] = useState<string | null>(null);
   const lock = useRef(false);
   const trial = plan.trialDays > 0;
@@ -28,10 +30,12 @@ export default function SignupForm({ plan }: { plan: Plan }) {
     };
     // A mesma regra do servidor, para avisar sem esperar a resposta.
     const parsed = signupSchema.safeParse(values);
-    if (!parsed.success) {
-      setError(signupProblem(parsed.error));
-      return;
-    }
+    if (!parsed.success)
+      return show(
+        fieldErrors(parsed.error, (_, text) => (/^(Informe|A senha)/.test(text) ? text : "Confira este campo.")),
+        e.currentTarget,
+      );
+    reset();
     lock.current = true;
     setBusy(true);
     try {
@@ -51,7 +55,7 @@ export default function SignupForm({ plan }: { plan: Plan }) {
   }
   return (
     <AuthShell
-      wide
+      support={support}
       title={trial ? ["Teste", "por", daysText(plan.trialDays)] : ["Sua loja", "sob", "controle"]}
       text={
         trial
@@ -63,7 +67,7 @@ export default function SignupForm({ plan }: { plan: Plan }) {
           label: trial ? `${daysText(plan.trialDays)} com tudo liberado` : "Todas as funções liberadas ao assinar",
           icon: CalendarClock,
         },
-        { label: trial ? "Sem cartão de crédito" : "Acesso protegido à sua gestão", icon: ShieldCheck },
+        { label: trial ? "Sem cartão de crédito" : "Só você entra na sua conta", icon: ShieldCheck },
         { label: "Seus dados ficam guardados", icon: Database },
       ]}
     >
@@ -99,10 +103,10 @@ export default function SignupForm({ plan }: { plan: Plan }) {
         <span className="pill">
           <span className="dot" /> {trial ? `${daysText(plan.trialDays)} grátis` : "Nova conta"}
         </span>
-        <h2>Crie sua conta.</h2>
+        <h2>Crie sua conta</h2>
         <p className="auth-lead">
-          Os dados da empresa saem nos seus orçamentos e podem ser alterados
-          depois em Configurações.
+          São só 5 campos.
+          {trial && " Você não precisa de cartão de crédito."}
           {options.length > 0 && (
             <>
               {" "}
@@ -112,27 +116,13 @@ export default function SignupForm({ plan }: { plan: Plan }) {
             </>
           )}
         </p>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onInput={(e) => clear((e.target as HTMLInputElement).name)} noValidate>
           <fieldset disabled={busy}>
-            <legend>Sua empresa</legend>
-            <CompanyFields company={QUOTATION_COMPANY} required />
-          </fieldset>
-          <fieldset disabled={busy}>
-            <legend>Seu acesso</legend>
-            <div className="form-grid">
-              <label>
-                E-mail de acesso
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  placeholder="voce@empresa.com.br"
-                  required
-                  maxLength={254}
-                />
-              </label>
-              <PasswordField label="Crie uma senha" isNew />
-            </div>
+            <Field label="Nome da empresa" name="name" error={errors.name} required maxLength={120} autoComplete="organization" placeholder="Ex.: Extintores Silva" />
+            <Field label="CNPJ" name="cnpj" error={errors.cnpj} required maxLength={30} inputMode="numeric" autoComplete="off" placeholder="00.000.000/0000-00" onBlur={(e) => punctuate(e.currentTarget)} />
+            <Field label="WhatsApp" name="phone" error={errors.phone} required {...phoneProps} />
+            <Field label="E-mail" name="email" type="email" error={errors.email} required maxLength={254} autoComplete="username" placeholder="voce@empresa.com.br" note="É com ele que você vai entrar no sistema." />
+            <PasswordField label="Crie uma senha" isNew error={errors.password} note={`Pelo menos ${PASSWORD_MIN} letras ou números.`} />
           </fieldset>
           {error && (
             <p className="form-error" role="alert">
@@ -143,6 +133,10 @@ export default function SignupForm({ plan }: { plan: Plan }) {
             {busy ? "Criando conta…" : trial ? "Começar teste grátis" : "Criar conta"}
             <ArrowRight size={18} />
           </button>
+          <p className="login-note">
+            Ao criar a conta, você concorda com os <Link href="/termos">termos de uso</Link> e a{" "}
+            <Link href="/privacidade">política de privacidade</Link>.
+          </p>
         </form>
         <p className="login-note">
           Já tem conta? <Link href="/login">Entrar</Link>

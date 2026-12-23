@@ -103,7 +103,7 @@ export function useSubmit(after?: (saved: Saved) => void) {
 
 // Consulta ao servidor, refeita a cada gravação. Na demonstração a resposta sai
 // dos dados da tela. Enquanto a próxima chega, a anterior continua visível.
-function useRemote<T>(query: string | null, local: () => T, delay = 0) {
+function useRemote<T>(query: string | null, local: () => T | null, delay = 0) {
   const { store, demo, fail } = useShop();
   const [answer, setAnswer] = useState<{ key: string; data: T } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -138,7 +138,10 @@ function useRemote<T>(query: string | null, local: () => T, delay = 0) {
     };
   }, [here, query, key, delay]);
   if (query === null) return { data: null, loading: false, failed: false };
-  if (here) return { data: local(), loading: false, failed: false };
+  if (here) {
+    const data = local();
+    return { data, loading: false, failed: data === null };
+  }
   return {
     data: answer?.data ?? null,
     loading: answer?.key !== key && failed !== key,
@@ -163,7 +166,9 @@ export function useList<K extends ListKind>(
 }
 export function useCustomer(id: string | null) {
   const { store } = useShop();
-  const result = useRemote<CustomerCard>(id && `customer=${id}`, () => customerCard(store, id!));
+  const result = useRemote<CustomerCard>(id && `customer=${id}`, () =>
+    store.customers.some((c) => c.id === id) ? customerCard(store, id!) : null,
+  );
   // A ficha anterior não serve para outro cliente.
   return result.data?.customer.id === id ? result : { ...result, data: null };
 }

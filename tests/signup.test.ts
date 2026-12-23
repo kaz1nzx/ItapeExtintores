@@ -4,7 +4,10 @@ import { safeNext, signupError, signupProblem, signupSchema } from "../src/lib/s
 import { formatCnpj, formatDocument, validCnpj, validCpf, validDocument } from "../src/lib/document";
 import { dueLabel, localMoment, trialEnding, trialLabel, trialOver } from "../src/lib/subscription";
 import { readForm } from "../src/lib/http";
-import { TUTORIAL } from "../src/lib/tutorial";
+import { TUTORIAL, TUTORIAL_START } from "../src/lib/tutorial";
+import { joinCity, splitCity } from "../src/lib/company";
+import { PAGES, placeOf, placeQuery } from "../src/lib/pages";
+import { matches } from "../src/lib/text";
 
 const signup = {
   email: "Dona@Loja.com.br",
@@ -46,13 +49,44 @@ test("cadastro incompleto explica em português o que falta", () => {
   assert.match(failure({ password: "curta" })!, /pelo menos 8/);
   assert.match(failure(company({ name: "  " }))!, /nome da empresa/);
   assert.match(failure(company({ cnpj: "123" }))!, /CNPJ válido/);
-  assert.match(failure(company({ contact: "" }))!, /responsável/);
-  assert.match(failure(company({ address: "" }))!, /endereço/);
-  assert.match(failure(company({ city: "" }))!, /cidade/);
-  assert.match(failure(company({ phone: "1234" }))!, /telefone/);
-  assert.match(failure(company({ phone: "" }))!, /telefone/);
+  assert.match(failure(company({ phone: "1234" }))!, /DDD/);
+  assert.match(failure(company({ phone: "" }))!, /DDD/);
   assert.match(failure(company({ email: "x" }))!, /e-mail da empresa/);
-  assert.equal(failure(company({ suffix: "" })), null);
+  // O cadastro pede só o que identifica a loja; o resto vem depois.
+  assert.equal(failure(company({ suffix: "", contact: "", address: "", city: "" })), null);
+});
+
+test("cidade, UF e CEP: três campos na tela, uma linha no cadastro", () => {
+  assert.deepEqual(splitCity("São Paulo / SP / 01000-000"), { city: "São Paulo", state: "SP", zip: "01000-000" });
+  assert.deepEqual(splitCity("Tatuí/sp"), { city: "Tatuí", state: "SP", zip: "" });
+  assert.deepEqual(splitCity("Itapetininga"), { city: "Itapetininga", state: "", zip: "" });
+  assert.deepEqual(splitCity(""), { city: "", state: "", zip: "" });
+  // Texto fora do formato não se perde ao abrir e salvar.
+  for (const line of ["São Paulo / SP / 01000-000", "Tatuí / SP", "Zona Sul / Bairro X", "18200-000"]) {
+    const p = splitCity(line);
+    assert.equal(joinCity(p.city, p.state, p.zip), line);
+  }
+  assert.equal(joinCity("Tatuí", "SP", "18270000"), "Tatuí / SP / 18270-000");
+});
+
+test("busca ignora acento, maiúscula, número pequeno e ordem das palavras", () => {
+  assert.ok(matches("Extintor CO₂ EXT-002 6 kg", "extintor co2"));
+  assert.ok(matches("Extintor CO₂ EXT-002 6 kg", "6 CO2"));
+  assert.ok(matches("José da Conceição", "jose conceicao"));
+  assert.ok(matches("Jose da Conceicao", "JOSÉ"));
+  assert.ok(matches("Pó ABC", "po"));
+  assert.ok(matches("qualquer", "  "));
+  assert.ok(!matches("Extintor CO₂", "co2 abc"));
+});
+
+test("endereço de cada tela volta para a mesma tela", () => {
+  for (const page of Object.keys(PAGES) as (keyof typeof PAGES)[]) {
+    const place = { page, customer: page === "customers" ? "6b1f7a30-1111-4222-8333-444455556666" : null };
+    assert.deepEqual(placeOf(new URLSearchParams(placeQuery(place))), place);
+  }
+  assert.deepEqual(placeOf(new URLSearchParams("tela=nada&cliente=x")), { page: "overview", customer: null });
+  assert.equal(placeOf(new URLSearchParams("tela=clientes&cliente=<b>")).customer, null);
+  assert.equal(placeOf(new URLSearchParams("tela=estoque&cliente=abc")).customer, null);
 });
 
 test("link do e-mail só leva a páginas do próprio site", () => {
@@ -124,6 +158,9 @@ test("vencimento da assinatura: teste, plano, vencido e sem data", () => {
 test("tutorial passa por todas as telas do menu e começa e termina na Visão geral", () => {
   const menu = ["overview", "customers", "orders", "stock", "movements", "validity", "finance", "reports", "quotations", "settings"];
   assert.deepEqual([...new Set(TUTORIAL.map((s) => s.page))].sort(), [...menu].sort());
+  // A primeira leitura é curta; o resto aparece em cada tela.
+  const words = JSON.stringify(TUTORIAL_START).split(/\s+/).length;
+  assert.ok(TUTORIAL_START.length <= 3 && words < 260, String(words));
   assert.equal(TUTORIAL[0].page, "overview");
   assert.equal(TUTORIAL.at(-1)!.page, "overview");
   assert.equal(new Set(TUTORIAL.map((s) => s.title)).size, TUTORIAL.length);

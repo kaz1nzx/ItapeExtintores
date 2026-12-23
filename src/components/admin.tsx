@@ -48,6 +48,7 @@ import {
   type Billing,
 } from "@/lib/admin";
 import { localDay, localMoment } from "@/lib/subscription";
+import { matches } from "@/lib/text";
 import { daysText } from "@/lib/signup";
 import {
   DEFAULT_PRICES,
@@ -202,10 +203,9 @@ export default function AdminPanel({
     .sort((a, b) => b.operations30 - a.operations30)
     .slice(0, 6)
     .map((a) => ({ id: a.id, label: name(a), value: a.operations30 }));
-  const needle = query.trim().toLocaleLowerCase("pt-BR");
   const visible = accounts
     .filter((a) =>
-      `${a.email} ${a.company}`.toLocaleLowerCase("pt-BR").includes(needle),
+      matches(`${a.email} ${a.company}`, query),
     )
     .filter((a) => {
       const b = billing(a, today);
@@ -539,7 +539,6 @@ export default function AdminPanel({
               )}
               <section className="metrics" aria-label="Indicadores das assinaturas">
                 <Metric
-                  index={1}
                   title="Receita mensal"
                   value={<CountUp value={summary.mrr} format={money} />}
                   detail={
@@ -552,7 +551,6 @@ export default function AdminPanel({
                   highlight
                 />
                 <Metric
-                  index={2}
                   title="Contas ativas"
                   value={<CountUp value={summary.active} format={integer} />}
                   detail={`de ${summary.total} cadastradas`}
@@ -560,7 +558,6 @@ export default function AdminPanel({
                   color="blue"
                 />
                 <Metric
-                  index={3}
                   title="Pagamentos em atraso"
                   value={<CountUp value={summary.overdue} format={integer} />}
                   detail={
@@ -572,7 +569,6 @@ export default function AdminPanel({
                   color="orange"
                 />
                 <Metric
-                  index={4}
                   title="Acessos suspensos"
                   value={<CountUp value={summary.suspended} format={integer} />}
                   detail="Contas sem acesso ao sistema"
